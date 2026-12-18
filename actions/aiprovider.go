@@ -22,6 +22,7 @@ var ErrAINotSetUp = apierror.New(http.StatusServiceUnavailable, "ai_not_configur
 // AIProvider is a configured model: it reads CVs and can prove it works.
 type AIProvider interface {
 	cvparse.Parser
+	Writer
 	Ping(ctx context.Context) (ai.Usage, error)
 }
 

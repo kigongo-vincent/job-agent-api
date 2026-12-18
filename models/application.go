@@ -48,6 +48,20 @@ type Draft struct {
 	Message       *string         `json:"message"`
 	Questions     []DraftQuestion `json:"questions"`
 	Documents     []DraftDocument `json:"documents"`
+	// CoverLetter is the letter Njia wrote for this job, if the user asked.
+	CoverLetter *CoverLetter `json:"coverLetter,omitempty"`
+}
+
+// CoverLetter is a generated letter: its text, and the PDF made from it,
+// which is attached like any other document.
+type CoverLetter struct {
+	Text string `json:"text"`
+	// Source is ai, template, or edited once the user changes the text.
+	Source      string    `json:"source"`
+	Tone        string    `json:"tone"`
+	DocID       string    `json:"docId"`
+	FileName    string    `json:"fileName"`
+	GeneratedAt time.Time `json:"generatedAt"`
 }
 
 // DraftQuestion is a question on the employer's form that the profile doesn't answer.

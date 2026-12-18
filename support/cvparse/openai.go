@@ -141,3 +141,19 @@ func pdfText(data []byte) (string, error) {
 
 	return string(text), nil
 }
+
+// Write answers a writing task in plain text.
+func (o *OpenAI) Write(ctx context.Context, system, prompt string) (string, ai.Usage, error) {
+	out, usage, err := o.chat(ctx, map[string]any{
+		"model":    o.Model,
+		"messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": prompt}},
+	})
+	if err != nil {
+		return "", usage, fmt.Errorf("%s: %w", o.Model, err)
+	}
+	if out.Choices[0].FinishReason == "length" {
+		return "", usage, errors.New("the model's answer was cut off")
+	}
+
+	return strings.TrimSpace(out.Choices[0].Message.Content), usage, nil
+}

@@ -98,6 +98,11 @@ func ownsDocuments(r *web.Request, user *models.User, documents map[string]*stri
 	return nil
 }
 
+// Of is the draft as the web app reads it.
+func Of(application models.Application) models.Draft {
+	return draftOf(application)
+}
+
 func draftOf(application models.Application) models.Draft {
 	draft := application.Draft.V
 	draft.ApplicationID = application.ID

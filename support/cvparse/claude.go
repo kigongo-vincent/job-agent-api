@@ -276,3 +276,32 @@ func endMonth(s string) *string {
 	}
 	return nil
 }
+
+// Write answers a writing task in plain text.
+func (c *Claude) Write(ctx context.Context, system, prompt string) (string, ai.Usage, error) {
+	msg, err := c.client.Messages.New(ctx, anthropic.MessageNewParams{
+		Model:        anthropic.Model(c.model),
+		MaxTokens:    4000,
+		System:       []anthropic.TextBlockParam{{Text: system}},
+		Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(prompt))},
+		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow},
+	})
+	if err != nil {
+		return "", ai.Usage{}, fmt.Errorf("claude: %w", err)
+	}
+	usage := ai.Usage{Model: string(msg.Model), Input: msg.Usage.InputTokens, Output: msg.Usage.OutputTokens, CacheRead: msg.Usage.CacheReadInputTokens, CacheWrite: msg.Usage.CacheCreationInputTokens}
+	switch msg.StopReason {
+	case anthropic.StopReasonRefusal:
+		return "", usage, errors.New("claude declined to write it")
+	case anthropic.StopReasonMaxTokens:
+		return "", usage, errors.New("claude's answer was cut off")
+	}
+	var out strings.Builder
+	for _, block := range msg.Content {
+		if block.Type == "text" {
+			out.WriteString(block.Text)
+		}
+	}
+
+	return strings.TrimSpace(out.String()), usage, nil
+}

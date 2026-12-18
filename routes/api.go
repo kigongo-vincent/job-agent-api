@@ -28,6 +28,8 @@ import (
 	"app/handlers/applications"
 	"app/handlers/applicationsends"
 	"app/handlers/checklistitems"
+	"app/handlers/coverletterfiles"
+	"app/handlers/coverletters"
 	"app/handlers/documentdrivecopies"
 	"app/handlers/documentrestores"
 	"app/handlers/documents"
@@ -130,6 +132,10 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Delete("/applications/{application}", applications.Destroy)
 		route.Get("/applications/{application}/draft", drafts.Show)
 		route.Put("/applications/{application}/draft", drafts.Update)
+		route.Post("/applications/{application}/cover-letter", coverletters.Store)
+		route.Put("/applications/{application}/cover-letter", coverletters.Update)
+		route.Delete("/applications/{application}/cover-letter", coverletters.Destroy)
+		route.Get("/applications/{application}/cover-letter/pdf", coverletterfiles.Show)
 		route.Post("/applications/{application}/send", applicationsends.Store)
 
 		route.Get("/prep", prep.Show)
