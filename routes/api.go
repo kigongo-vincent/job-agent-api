@@ -10,6 +10,8 @@ import (
 	"app/handlers/account"
 	"app/handlers/activationresends"
 	"app/handlers/activations"
+	adminai "app/handlers/admin/ai"
+	adminaiusers "app/handlers/admin/aiusers"
 	adminapplications "app/handlers/admin/applications"
 	admincompanies "app/handlers/admin/companies"
 	admincrawler "app/handlers/admin/crawler"
@@ -20,6 +22,7 @@ import (
 	adminsystem "app/handlers/admin/system"
 	adminuseremails "app/handlers/admin/useremails"
 	adminusers "app/handlers/admin/users"
+	"app/handlers/aiusage"
 	"app/handlers/applications"
 	"app/handlers/applicationsends"
 	"app/handlers/checklistitems"
@@ -90,6 +93,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/integrations/google/authorize", googleaccess.Store)
 		route.Post("/integrations/google/revoke", googleaccess.Destroy)
 		route.Post("/integrations/google/test-email", googletestemails.Store)
+		route.Get("/ai/usage", aiusage.Show)
 		route.Post("/integrations/google/test-event", googletestevents.Store)
 
 		route.Get("/home/summary", home.Show)
@@ -162,6 +166,10 @@ func admin(route *routing.Router) {
 	route.Delete("/admin/companies/{company}", admincompanies.Destroy)
 
 	route.Get("/admin/applications", adminapplications.Index)
+
+	route.Get("/admin/ai", adminai.Show)
+	route.Patch("/admin/ai", adminai.Update)
+	route.Patch("/admin/ai/users/{user}", adminaiusers.Update)
 
 	route.Get("/admin/crawler", admincrawler.Show)
 	route.Patch("/admin/crawler", admincrawler.Update)

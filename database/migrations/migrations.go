@@ -21,4 +21,5 @@ var All = []db.Migration{
 	{Name: "2026_12_18_000011_add_gmail_fields_to_applications_table", Run: addGmailFieldsToApplicationsTable},
 	{Name: "2026_12_18_000012_add_external_id_to_job_postings_table", Run: addExternalIDToJobPostingsTable},
 	{Name: "2026_12_18_000013_create_crawler_tables", Run: createCrawlerTables},
+	{Name: "2026_12_18_000014_create_ai_tables", Run: createAITables},
 }

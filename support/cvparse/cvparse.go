@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/models"
+	"app/support/ai"
 )
 
 // ErrUnsupported means the file's format can't be read. Legacy Word .doc files are
@@ -21,7 +22,7 @@ var ErrEmpty = errors.New("cvparse: the file has no readable text")
 
 // Parser reads a CV. Implementations must not invent anything the CV doesn't say.
 type Parser interface {
-	Parse(ctx context.Context, doc Document) (models.Resume, error)
+	Parse(ctx context.Context, doc Document) (models.Resume, ai.Usage, error)
 }
 
 // Document is a CV ready for a parser: a PDF goes as-is, everything else as text.

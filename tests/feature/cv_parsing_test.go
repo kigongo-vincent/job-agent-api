@@ -11,6 +11,7 @@ import (
 	"app/database/factories"
 	"app/models"
 	"app/services"
+	"app/support/ai"
 	"app/support/cvparse"
 	"app/tests"
 )
@@ -21,9 +22,9 @@ type fakeParser struct {
 	got    *cvparse.Document
 }
 
-func (f *fakeParser) Parse(_ context.Context, doc cvparse.Document) (models.Resume, error) {
+func (f *fakeParser) Parse(_ context.Context, doc cvparse.Document) (models.Resume, ai.Usage, error) {
 	f.got = &doc
-	return f.resume, f.err
+	return f.resume, ai.Usage{Model: "claude-opus-5-5", Input: 10_000, Output: 2_000}, f.err
 }
 
 func TestAnUploadedCVFillsTheProfile(t *testing.T) {

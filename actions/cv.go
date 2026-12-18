@@ -41,9 +41,16 @@ func ReadCV(ctx context.Context, user *models.User, file *web.Upload, base model
 		return base
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, cvParseTimeout)
+	if err := AllowAI(ctx, user, AICVReading); err != nil {
+		slog.InfoContext(ctx, "CV reading skipped.", "reason", err)
+		return base
+	}
+	parseCtx, cancel := context.WithTimeout(ctx, cvParseTimeout)
 	defer cancel()
-	resume, err := parser.Parse(ctx, doc)
+	resume, usage, err := parser.Parse(parseCtx, doc)
+	if recordErr := RecordAI(ctx, user, AICVReading, usage); recordErr != nil {
+		slog.WarnContext(ctx, "The CV reading cost wasn't recorded.", "error", recordErr)
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "The CV parser failed; the profile starts empty.", "error", err)
 		return base

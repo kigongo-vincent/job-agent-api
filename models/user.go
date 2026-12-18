@@ -27,6 +27,7 @@ type User struct {
 	Role            string                         `json:"role" db:",default"`
 	SuspendedAt     *time.Time                     `json:"suspended_at"`
 	LastSeenAt      *time.Time                     `json:"last_seen_at"`
+	AICapCents      *int                           `json:"-"`
 	CreatedAt       time.Time                      `json:"created_at"`
 	UpdatedAt       time.Time                      `json:"updated_at"`
 }

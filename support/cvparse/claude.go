@@ -13,6 +13,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"app/models"
+	"app/support/ai"
 )
 
 const model = "claude-opus-5-5"
@@ -101,7 +102,7 @@ type parsed struct {
 	} `json:"education"`
 }
 
-func (c *Claude) Parse(ctx context.Context, doc Document) (models.Resume, error) {
+func (c *Claude) Parse(ctx context.Context, doc Document) (models.Resume, ai.Usage, error) {
 	var cv anthropic.BetaContentBlockParamUnion
 	if doc.PDF != nil {
 		cv = anthropic.NewBetaDocumentBlock(anthropic.BetaBase64PDFSourceParam{Data: base64.StdEncoding.EncodeToString(doc.PDF)})
@@ -125,20 +126,27 @@ func (c *Claude) Parse(ctx context.Context, doc Document) (models.Resume, error)
 		Fallbacks: anthropic.BetaFallbacksParamOfDefault(),
 	})
 	if err != nil {
-		return models.Resume{}, fmt.Errorf("cvparse: claude: %w", err)
+		return models.Resume{}, ai.Usage{}, fmt.Errorf("cvparse: claude: %w", err)
+	}
+	usage := ai.Usage{
+		Model:      string(msg.Model),
+		Input:      msg.Usage.InputTokens,
+		Output:     msg.Usage.OutputTokens,
+		CacheRead:  msg.Usage.CacheReadInputTokens,
+		CacheWrite: msg.Usage.CacheCreationInputTokens,
 	}
 	switch msg.StopReason {
 	case anthropic.BetaStopReasonRefusal:
-		return models.Resume{}, errors.New("cvparse: claude declined to read the CV")
+		return models.Resume{}, usage, errors.New("cvparse: claude declined to read the CV")
 	case anthropic.BetaStopReasonMaxTokens:
-		return models.Resume{}, errors.New("cvparse: claude's answer was cut off")
+		return models.Resume{}, usage, errors.New("cvparse: claude's answer was cut off")
 	}
 
 	var out parsed
 	if err := msg.ParseOutput(&out); err != nil {
-		return models.Resume{}, fmt.Errorf("cvparse: reading claude's answer: %w", err)
+		return models.Resume{}, usage, fmt.Errorf("cvparse: reading claude's answer: %w", err)
 	}
-	return out.resume(), nil
+	return out.resume(), usage, nil
 }
 
 var (
