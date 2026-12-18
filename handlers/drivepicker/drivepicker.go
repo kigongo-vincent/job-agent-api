@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/models"
 	"app/support/apierror"
 )
 
@@ -22,6 +23,9 @@ type Config struct {
 	// AppID is the Cloud project number, which grants Njia access to the
 	// files people pick.
 	AppID string `json:"appId"`
+	// LoginHint is the signed-in user's email, so Google picks that account
+	// and hands over Drive access without asking again.
+	LoginHint string `json:"loginHint"`
 }
 
 func Show(r *web.Request) *web.Response {
@@ -35,5 +39,5 @@ func Show(r *web.Request) *web.Response {
 	}
 	appID, _, _ := strings.Cut(google.ClientID, "-")
 
-	return web.JSON(Config{ClientID: google.ClientID, APIKey: key, AppID: appID})
+	return web.JSON(Config{ClientID: google.ClientID, APIKey: key, AppID: appID, LoginHint: models.CurrentUser(r).Email})
 }

@@ -203,8 +203,14 @@ func RunCrawl(ctx context.Context, runID string) error {
 		return c.save(db.Values{"status": models.CrawlFailed, "error": err.Error(), "finished_at": now})
 	}
 	c.log("Done: "+plural(run.Imported, "new job"), "success")
+	if err := c.save(db.Values{"status": models.CrawlSucceeded, "finished_at": now}); err != nil {
+		return err
+	}
+	if run.Imported == 0 {
+		return nil
+	}
 
-	return c.save(db.Values{"status": models.CrawlSucceeded, "finished_at": now})
+	return MatchNewJobs(ctx, run.Source)
 }
 
 var errCancelled = errors.New("crawl cancelled")

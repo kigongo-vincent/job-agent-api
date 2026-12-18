@@ -191,3 +191,57 @@ func MatchPosting(ctx context.Context, posting models.JobPosting) error {
 
 	return nil
 }
+
+// GoodMatch is the score from which a new job is worth telling the user about.
+const GoodMatch = 60
+
+// MatchNewJobs scores freshly crawled jobs for everyone who has finished
+// onboarding, and tells each user how many good ones turned up.
+func MatchNewJobs(ctx context.Context, source string) error {
+	users, err := model.Query[models.User]().
+		WhereNotNull("onboarded_at").
+		WhereNull("suspended_at").
+		Get(ctx)
+	if err != nil {
+		return fmt.Errorf("loading users to match: %w", err)
+	}
+
+	for _, user := range users {
+		if user.IsAdmin() {
+			continue
+		}
+		task := StartActivity(ctx, user.ID, models.ActivityFind, "Looking for new jobs", "Checked "+source+" for roles you want")
+		before, err := goodMatches(ctx, user.ID)
+		if err != nil {
+			task.Fail("Couldn't load your matches")
+			return err
+		}
+		workspace, err := WorkspaceOf(ctx, &user)
+		if err != nil {
+			task.Fail("Couldn't load your profile")
+			return err
+		}
+		task.Step("Scoring the new jobs against your profile")
+		if _, err := MatchJobs(ctx, &user, workspace); err != nil {
+			task.Fail("Couldn't score the new jobs")
+			return err
+		}
+		after, err := goodMatches(ctx, user.ID)
+		if err != nil {
+			task.Fail("Couldn't load your matches")
+			return err
+		}
+		if found := after - before; found > 0 {
+			task.Done("Found " + plural(found, "new job") + " that fit you")
+		} else {
+			task.Done("Nothing new that fits you this time")
+		}
+	}
+
+	return nil
+}
+
+func goodMatches(ctx context.Context, userID int64) (int, error) {
+	n, err := model.Query[models.JobMatch]().WhereEq("user_id", userID).WhereGe("score", GoodMatch).Count(ctx)
+	return int(n), err
+}

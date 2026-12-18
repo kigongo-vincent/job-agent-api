@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 	"app/support/google"
@@ -48,11 +49,14 @@ func (j SendApplication) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	task := actions.StartActivity(ctx, user.ID, models.ActivitySend, "Sending your application to "+application.Company, "Getting your documents ready").For(application.ID)
 	attachments, err := attachmentsFor(ctx, user, draft)
 	if err != nil {
+		task.Fail("Couldn't read one of your documents")
 		return err
 	}
 
+	task.Step(fmt.Sprintf("Sending from your Gmail to %s with %s", *draft.To, attachmentCount(len(attachments))))
 	sent, err := google.SendMail(ctx, &user, google.Mail{
 		To:          *draft.To,
 		Subject:     deref(draft.Subject),
@@ -60,19 +64,27 @@ func (j SendApplication) Handle(ctx context.Context) error {
 		Attachments: attachments,
 	})
 	if errors.Is(err, google.ErrNotConnected) || errors.Is(err, google.ErrReconnect) {
+		task.Fail("Gmail isn't connected; reconnect it in Settings")
 		return queue.Fail(err)
 	}
 	if err != nil {
+		task.Fail("Gmail didn't take it; trying again shortly")
 		return err
 	}
-
-	return model.Update(ctx, &application, db.Values{
+	err = model.Update(ctx, &application, db.Values{
 		"detail":           "Sent from Gmail",
 		"sent_to":          *draft.To,
 		"gmail_message_id": sent.ID,
 		"gmail_thread_id":  sent.ThreadID,
 		"send_at":          nil,
 	})
+	if err != nil {
+		task.Fail("Sent, but couldn't record it")
+		return err
+	}
+	task.Done("Delivered to " + *draft.To)
+
+	return nil
 }
 
 // Failed puts the application back in drafts so the user can send it again.
@@ -114,6 +126,16 @@ func attachmentsFor(ctx context.Context, user models.User, draft models.Draft) (
 	}
 
 	return attachments, nil
+}
+
+func attachmentCount(n int) string {
+	switch n {
+	case 0:
+		return "no attachments"
+	case 1:
+		return "1 attachment"
+	}
+	return fmt.Sprintf("%d attachments", n)
 }
 
 func deref(s *string) string {

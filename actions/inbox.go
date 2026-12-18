@@ -49,45 +49,69 @@ func SyncInbox(ctx context.Context) (int, error) {
 	applications, err := model.Query[models.Application]().
 		WhereNotNull("gmail_thread_id").
 		WhereIn("stage", []string{"submitted", "responded", "interview"}).
+		OrderBy("user_id").
 		Get(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("loading sent applications: %w", err)
 	}
 
-	users := map[int64]*models.User{}
-	changed := 0
+	byUser := map[int64][]models.Application{}
+	var order []int64
 	for _, application := range applications {
-		user, ok := users[application.UserID]
-		if !ok {
-			found, err := model.Query[models.User]().WhereEq("id", application.UserID).First(ctx)
-			if err != nil {
-				return changed, err
-			}
-			user = &found
-			users[application.UserID] = user
+		if _, ok := byUser[application.UserID]; !ok {
+			order = append(order, application.UserID)
+		}
+		byUser[application.UserID] = append(byUser[application.UserID], application)
+	}
+
+	changed := 0
+	for _, userID := range order {
+		user, err := model.Query[models.User]().WhereEq("id", userID).First(ctx)
+		if err != nil {
+			return changed, err
 		}
 		if !user.GoogleGrants.V.GmailRead {
 			continue
 		}
-
-		moved, err := syncApplication(ctx, user, application)
-		if err != nil {
-			// One user's expired Google access shouldn't stop everyone else's sync.
-			slog.Warn("inbox sync skipped an application", "application", application.ID, "error", err)
-			continue
-		}
-		if moved {
-			changed++
-		}
+		changed += syncUserInbox(ctx, &user, byUser[userID])
 	}
 
 	return changed, nil
 }
 
-func syncApplication(ctx context.Context, user *models.User, application models.Application) (bool, error) {
+var stageNames = map[string]string{"responded": "Responded", "interview": "Interview", "offer": "Offer", "closed": "Closed"}
+
+func syncUserInbox(ctx context.Context, user *models.User, applications []models.Application) int {
+	task := StartActivity(ctx, user.ID, models.ActivityInbox, "Checking your inbox for replies", "Looking at "+plural(len(applications), "sent application"))
+	moved := 0
+	for _, application := range applications {
+		task.Step("Looking for replies from " + application.Company)
+		stage, err := syncApplication(ctx, user, application)
+		if err != nil {
+			// One expired Google grant or flaky thread shouldn't stop the rest.
+			slog.Warn("inbox sync skipped an application", "application", application.ID, "error", err)
+			task.Step("Couldn't read the thread with " + application.Company)
+			continue
+		}
+		if stage != "" {
+			moved++
+			task.Step(application.Company + " replied: moved to " + stageNames[stage])
+		}
+	}
+	if moved == 0 {
+		task.Done("No new replies")
+	} else {
+		task.Done(plural(moved, "application") + " moved forward")
+	}
+
+	return moved
+}
+
+// syncApplication returns the stage the application moved to, or "".
+func syncApplication(ctx context.Context, user *models.User, application models.Application) (string, error) {
 	replies, err := repliesTo(ctx, user, application)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 
 	now := date.Now(ctx)
@@ -116,7 +140,10 @@ func syncApplication(ctx context.Context, user *models.User, application models.
 		}
 	}
 
-	return moved, model.Update(ctx, &application, values)
+	if !moved {
+		stage = ""
+	}
+	return stage, model.Update(ctx, &application, values)
 }
 
 // repliesTo returns the messages, oldest first, that came back from the

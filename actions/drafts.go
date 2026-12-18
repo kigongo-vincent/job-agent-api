@@ -18,6 +18,7 @@ import (
 func StartApplication(ctx context.Context, user *models.User, match models.JobMatch) (*models.Application, error) {
 	posting := match.JobPosting
 	company := posting.Company
+	activity := StartActivity(ctx, user.ID, models.ActivityDraft, fmt.Sprintf("Preparing your application to %s", company.Name), "Reading the "+posting.Title+" posting")
 
 	draft := models.Draft{
 		Channel:   applicationChannel(posting.Channel),
@@ -36,15 +37,22 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		draft.Documents = append(draft.Documents, models.DraftDocument{ID: fmt.Sprintf("d%d", i+1), Kind: doc.Kind, Label: doc.Label, Required: doc.Required})
 	}
 
+	activity.Step(fmt.Sprintf("It asks for %s and %s", plural(len(draft.Documents), "document"), plural(len(draft.Questions), "question")))
 	if posting.Channel == "email" {
+		activity.Step("Writing the email to " + deref(posting.ApplyEmail))
 		subject := fmt.Sprintf("Application: %s · %s", posting.Title, user.Name)
 		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV is attached, and I'd be glad to talk whenever suits you.\n\nKind regards,\n%s", company.Name, posting.Title, user.Name)
 		draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
 	}
 
+	if len(draft.Questions) > 0 {
+		activity.Step("Looking for answers you've given before")
+	}
 	if err := reuseAnswers(ctx, user, &draft); err != nil {
+		activity.Fail("Couldn't load your earlier answers")
 		return nil, err
 	}
+	activity.Step("Attaching your documents")
 
 	application := models.Application{
 		UserID:       user.ID,
@@ -58,10 +66,21 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		UpdatedBy:    "system",
 	}
 	if err := RefreshDraft(ctx, user, &application); err != nil {
+		activity.Fail("Couldn't attach your documents")
 		return nil, err
 	}
+	if err := model.Create(ctx, &application); err != nil {
+		activity.Fail("Couldn't save the application")
+		return nil, err
+	}
+	activity.For(application.ID)
+	if application.Missing > 0 {
+		activity.Done("Needs you: " + deref(application.Needs))
+	} else {
+		activity.Done("Ready to send")
+	}
 
-	return &application, model.Create(ctx, &application)
+	return &application, nil
 }
 
 // RefreshDraft attaches the user's auto-attach documents to empty slots, then

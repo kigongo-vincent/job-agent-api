@@ -112,7 +112,7 @@ func Callback(r *web.Request) *web.Response {
 	if user.IsSuspended() {
 		return web.Redirect(services.From(r).FrontendURL + "/sign-in?google=suspended")
 	}
-	if err := storeToken(r, user, profile.Token); err != nil {
+	if err := keepToken(r, user, profile.Token); err != nil {
 		return web.Fail(err)
 	}
 	if err := auth.Login(r, user, true); err != nil {
@@ -184,6 +184,22 @@ func storeToken(ctx context.Context, user *models.User, token social.Token) erro
 		"google_token":  crypt.NewEncrypted(token),
 		"google_grants": db.NewJSON(googlescopes.Grants(token.Scopes)),
 	})
+}
+
+// keepToken stores a sign-in token only when it carries at least the access
+// already granted. Google can hand sign-in a token without the agent's scopes,
+// and storing it would quietly switch Gmail, Calendar and Drive off.
+func keepToken(ctx context.Context, user *models.User, token social.Token) error {
+	if user.GoogleToken != nil && !covers(googlescopes.Grants(token.Scopes), user.GoogleGrants.V) {
+		return nil
+	}
+
+	return storeToken(ctx, user, token)
+}
+
+func covers(have, had models.GoogleGrants) bool {
+	return (have.GmailSend || !had.GmailSend) && (have.GmailRead || !had.GmailRead) &&
+		(have.Calendar || !had.Calendar) && (have.Drive || !had.Drive)
 }
 
 // advanceOnboarding moves a user who connected Google from onboarding's connect step.

@@ -60,17 +60,21 @@ func WriteCoverLetter(ctx context.Context, user *models.User, application *model
 		return ErrNoDraft
 	}
 	tone = cmp.Or(tone, "warm")
+	activity := StartActivity(ctx, user.ID, models.ActivityLetter, "Writing your cover letter for "+application.Company, "Reading your profile and the job").For(application.ID)
 	resume, err := resumeOf(ctx, user)
 	if err != nil {
+		activity.Fail("Couldn't load your profile")
 		return err
 	}
 	posting, err := postingOf(ctx, application)
 	if err != nil {
+		activity.Fail("Couldn't load the job")
 		return err
 	}
 
 	text, source := "", "template"
 	if writer, err := coverLetterWriter(ctx, user); err == nil {
+		activity.Step("Writing it with AI, in a " + tone + " tone")
 		written, usage, werr := writeWithAI(ctx, writer, resume, application, posting, tone)
 		if recordErr := RecordAI(ctx, user, AICoverLetter, usage); recordErr != nil {
 			slog.WarnContext(ctx, "The cover letter cost wasn't recorded.", "error", recordErr)
@@ -84,10 +88,18 @@ func WriteCoverLetter(ctx context.Context, user *models.User, application *model
 		slog.InfoContext(ctx, "Cover letter written from the template.", "reason", err)
 	}
 	if text == "" {
+		activity.Step("Writing it from your profile")
 		text = templateLetter(resume, application, posting, tone)
 	}
 
-	return SaveCoverLetter(ctx, user, application, text, source, tone)
+	activity.Step("Typesetting the PDF")
+	if err := SaveCoverLetter(ctx, user, application, text, source, tone); err != nil {
+		activity.Fail("Couldn't save the letter")
+		return err
+	}
+	activity.Done("Attached to your application")
+
+	return nil
 }
 
 // SaveCoverLetter typesets text as a PDF, keeps it as a one-off document for
