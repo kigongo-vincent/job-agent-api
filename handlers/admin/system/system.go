@@ -2,6 +2,7 @@
 package system
 
 import (
+	"app/actions"
 	"time"
 
 	laravel "go.laravel.com"
@@ -44,9 +45,10 @@ func Show(r *web.Request) *web.Response {
 		FrontendURL: s.FrontendURL,
 		Storage:     s.StorageDriver,
 		Google:      cfg.Social.Google != nil,
-		CVParsing:   s.CV != nil,
 		CheckedAt:   date.Now(r),
 	}
+	_, aiErr := actions.CurrentAIProvider(r)
+	status.CVParsing = aiErr == nil
 
 	var err error
 	if status.Queue, err = db.SelectOne[Queue](r, "select (select count(*) from jobs) as pending, (select count(*) from failed_jobs) as failed"); err != nil {

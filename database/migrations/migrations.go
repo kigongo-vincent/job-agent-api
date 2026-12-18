@@ -23,4 +23,5 @@ var All = []db.Migration{
 	{Name: "2026_12_18_000013_create_crawler_tables", Run: createCrawlerTables},
 	{Name: "2026_12_18_000014_create_ai_tables", Run: createAITables},
 	{Name: "2026_12_18_000015_add_drive_fields", Run: addDriveFields},
+	{Name: "2026_12_18_000016_add_ai_provider_and_secrets", Run: addAIProviderAndSecrets},
 }

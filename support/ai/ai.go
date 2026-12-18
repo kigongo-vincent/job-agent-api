@@ -1,4 +1,4 @@
-// Package ai prices Claude API usage so the app can meter it per user.
+// Package ai prices AI usage so the app can meter it per user.
 package ai
 
 import "strings"
@@ -10,7 +10,12 @@ type Usage struct {
 	Output     int64
 	CacheRead  int64
 	CacheWrite int64
+	// Price, when set, is the provider's own rate and replaces the table.
+	Price *Price
 }
+
+// Price is US dollars per million tokens.
+type Price struct{ Input, Output float64 }
 
 // price is US dollars per million tokens.
 type price struct{ input, output, cacheRead float64 }
@@ -33,6 +38,9 @@ var unknown = price{5, 25, 0.50}
 
 // CostMicros is what u cost, in millionths of a US dollar.
 func CostMicros(u Usage) int64 {
+	if u.Price != nil {
+		return int64(float64(u.Input)*u.Price.Input + float64(u.Output)*u.Price.Output)
+	}
 	p, ok := prices[u.Model]
 	if !ok {
 		for name, candidate := range prices {

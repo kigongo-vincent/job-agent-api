@@ -11,7 +11,6 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
-	"app/services"
 	"app/support/cvparse"
 )
 
@@ -23,8 +22,11 @@ const cvParseTimeout = 75 * time.Second
 // CV can't be read it returns base, which the user completes by hand.
 func ReadCV(ctx context.Context, user *models.User, file *web.Upload, base models.Resume) models.Resume {
 	base.Source = "cv"
-	parser := services.From(ctx).CV
-	if parser == nil {
+	parser, err := CurrentAIProvider(ctx)
+	if err != nil {
+		if !errors.Is(err, ErrAINotSetUp) {
+			slog.WarnContext(ctx, "The AI provider couldn't be loaded.", "error", err)
+		}
 		return base
 	}
 

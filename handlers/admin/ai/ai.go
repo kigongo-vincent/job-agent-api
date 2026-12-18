@@ -2,6 +2,8 @@
 package ai
 
 import (
+	"cmp"
+	"strings"
 	"time"
 
 	"go.laravel.com/date"
@@ -21,7 +23,21 @@ type Feature struct {
 	SpentMicros int64 `json:"spentMicros"`
 }
 
+// Provider is which AI service answers, and how to reach it. The key itself is
+// never returned.
+type Provider struct {
+	Name        string  `json:"name"`
+	BaseURL     string  `json:"baseUrl"`
+	Model       string  `json:"model"`
+	PriceInput  float64 `json:"priceInput"`
+	PriceOutput float64 `json:"priceOutput"`
+	KeyHint     string  `json:"keyHint"`
+	KeySource   string  `json:"keySource"`
+	Ready       bool    `json:"ready"`
+}
+
 type Settings struct {
+	Provider        Provider  `json:"provider"`
 	Enabled         bool      `json:"enabled"`
 	DefaultCapCents int       `json:"defaultCapCents"`
 	BudgetCents     int       `json:"budgetCents"`
@@ -79,6 +95,9 @@ func Show(r *web.Request) *web.Response {
 	}
 	since := actions.MonthStart(r)
 	state := State{Settings: Settings{Enabled: settings.Enabled, DefaultCapCents: settings.DefaultCapCents, BudgetCents: settings.BudgetCents}}
+	if state.Settings.Provider, err = providerOf(r, settings); err != nil {
+		return web.Fail(err)
+	}
 
 	state.Month, err = db.SelectOne[Month](r, `select coalesce(sum(cost_micros), 0)::bigint as spent_micros, count(*)::int as calls,
 		coalesce(sum(input_tokens), 0)::bigint as input_tokens, coalesce(sum(output_tokens), 0)::bigint as output_tokens
@@ -148,7 +167,50 @@ func Show(r *web.Request) *web.Response {
 	return web.JSON(state)
 }
 
+func providerOf(r *web.Request, settings models.AISettings) (Provider, error) {
+	p := Provider{
+		Name:        cmp.Or(settings.Provider, actions.ProviderAnthropic),
+		PriceInput:  float64(settings.PriceInputMicros) / 1e6,
+		PriceOutput: float64(settings.PriceOutputMicros) / 1e6,
+	}
+	if settings.BaseURL != nil {
+		p.BaseURL = *settings.BaseURL
+	}
+	if settings.ModelName != nil {
+		p.Model = *settings.ModelName
+	}
+	secrets, err := actions.SecretStates(r)
+	if err != nil {
+		return p, err
+	}
+	keyName := keyFor(p.Name)
+	for _, s := range secrets {
+		if s.Name == keyName {
+			p.KeyHint, p.KeySource = s.Hint, s.Source
+		}
+	}
+	_, err = actions.ProviderFor(r, settings)
+	p.Ready = err == nil
+
+	return p, nil
+}
+
+func keyFor(provider string) string {
+	if provider == actions.ProviderOpenAI {
+		return actions.SecretAIKey
+	}
+
+	return actions.SecretAnthropicKey
+}
+
 type Changes struct {
+	Provider    *string  `json:"provider"`
+	BaseURL     *string  `json:"baseUrl"`
+	Model       *string  `json:"model"`
+	PriceInput  *float64 `json:"priceInput"`
+	PriceOutput *float64 `json:"priceOutput"`
+	// APIKey, when given, replaces the chosen provider's saved key.
+	APIKey          *string         `json:"apiKey"`
 	Enabled         *bool           `json:"enabled"`
 	DefaultCapCents *int            `json:"defaultCapCents"`
 	BudgetCents     *int            `json:"budgetCents"`
@@ -159,6 +221,12 @@ func (f *Changes) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.DefaultCapCents, rule.Between(0, 100_000)),
 		rule.Field(&f.BudgetCents, rule.Between(0, 10_000_000)),
+		rule.Field(&f.Provider, rule.In(actions.ProviderAnthropic, actions.ProviderOpenAI)),
+		rule.Field(&f.BaseURL, rule.Max(500)),
+		rule.Field(&f.Model, rule.Max(200)),
+		rule.Field(&f.PriceInput, rule.Between(0.0, 1000.0)),
+		rule.Field(&f.PriceOutput, rule.Between(0.0, 1000.0)),
+		rule.Field(&f.APIKey, rule.Max(500)),
 	)
 }
 
@@ -172,6 +240,26 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	values := db.Values{}
+	if form.Provider != nil {
+		values["provider"] = *form.Provider
+	}
+	if form.BaseURL != nil {
+		values["base_url"] = optional(*form.BaseURL)
+	}
+	if form.Model != nil {
+		values["model"] = optional(*form.Model)
+	}
+	if form.PriceInput != nil {
+		values["price_input_micros"] = int64(*form.PriceInput * 1e6)
+	}
+	if form.PriceOutput != nil {
+		values["price_output_micros"] = int64(*form.PriceOutput * 1e6)
+	}
+	if form.APIKey != nil && strings.TrimSpace(*form.APIKey) != "" {
+		if err := actions.SaveSecret(r, keyFor(cmp.Or(deref(form.Provider), settings.Provider)), *form.APIKey); err != nil {
+			return web.Fail(err)
+		}
+	}
 	if form.Enabled != nil {
 		values["enabled"] = *form.Enabled
 	}
@@ -201,4 +289,20 @@ func Update(r *web.Request) *web.Response {
 	}
 
 	return Show(r)
+}
+
+func optional(s string) *string {
+	if s = strings.TrimSpace(s); s == "" {
+		return nil
+	}
+
+	return &s
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
 }

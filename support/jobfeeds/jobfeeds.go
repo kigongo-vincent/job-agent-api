@@ -22,11 +22,14 @@ type Listing struct {
 	Company     string
 	CompanyLogo string
 	Location    string
-	Salary      string
-	URL         string
-	Summary     string
-	Tags        []string
-	PostedAt    time.Time
+	// WorkMode is remote unless the board says otherwise; local boards list
+	// onsite roles.
+	WorkMode string
+	Salary   string
+	URL      string
+	Summary  string
+	Tags     []string
+	PostedAt time.Time
 }
 
 // Feed fetches listings for the given search terms. A feed may ignore terms
@@ -35,9 +38,15 @@ type Feed func(ctx context.Context, terms []string) ([]Listing, error)
 
 // All lists every feed Njia reads.
 var All = map[string]Feed{
-	"Remotive":  Remotive,
-	"RemoteOK":  RemoteOK,
-	"Arbeitnow": Arbeitnow,
+	"Remotive":            Remotive,
+	"RemoteOK":            RemoteOK,
+	"Arbeitnow":           Arbeitnow,
+	"Himalayas":           Himalayas,
+	"Jobicy":              Jobicy,
+	"Working Nomads":      WorkingNomads,
+	"We Work Remotely":    WeWorkRemotely,
+	"BrighterMonday":      BrighterMonday,
+	"The Ugandan Jobline": UgandanJobline,
 }
 
 const userAgent = "Njia job finder (+https://njia.it)"

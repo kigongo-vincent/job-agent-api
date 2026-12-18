@@ -10,7 +10,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/web"
 
-	"app/services"
+	"app/actions"
 	"app/support/apierror"
 )
 
@@ -26,7 +26,10 @@ type Config struct {
 
 func Show(r *web.Request) *web.Response {
 	google := config.From(r).Social.Google
-	key := services.From(r).GooglePickerKey
+	key, err := actions.Secret(r, actions.SecretPickerKey)
+	if err != nil {
+		return web.Fail(err)
+	}
 	if google == nil || key == "" {
 		return web.Fail(errNotConfigured)
 	}

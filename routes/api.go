@@ -11,6 +11,7 @@ import (
 	"app/handlers/activationresends"
 	"app/handlers/activations"
 	adminai "app/handlers/admin/ai"
+	adminaitests "app/handlers/admin/aitests"
 	adminaiusers "app/handlers/admin/aiusers"
 	adminapplications "app/handlers/admin/applications"
 	admincompanies "app/handlers/admin/companies"
@@ -19,6 +20,7 @@ import (
 	adminfeedback "app/handlers/admin/feedback"
 	adminjobs "app/handlers/admin/jobs"
 	adminoverview "app/handlers/admin/overview"
+	adminsecrets "app/handlers/admin/secrets"
 	adminsystem "app/handlers/admin/system"
 	adminuseremails "app/handlers/admin/useremails"
 	adminusers "app/handlers/admin/users"
@@ -176,6 +178,10 @@ func admin(route *routing.Router) {
 	route.Get("/admin/ai", adminai.Show)
 	route.Patch("/admin/ai", adminai.Update)
 	route.Patch("/admin/ai/users/{user}", adminaiusers.Update)
+	route.Post("/admin/ai/test", adminaitests.Store)
+	route.Get("/admin/secrets", adminsecrets.Index)
+	route.Put("/admin/secrets/{name}", adminsecrets.Update)
+	route.Delete("/admin/secrets/{name}", adminsecrets.Destroy)
 
 	route.Get("/admin/crawler", admincrawler.Show)
 	route.Patch("/admin/crawler", admincrawler.Update)

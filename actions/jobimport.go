@@ -88,7 +88,7 @@ func importListing(ctx context.Context, listing jobfeeds.Listing) (bool, error) 
 		CompanyID:        company.ID,
 		Title:            listing.Title,
 		Location:         orDefault(listing.Location, "Remote"),
-		WorkMode:         "remote",
+		WorkMode:         orDefault(listing.WorkMode, "remote"),
 		Salary:           optional(listing.Salary),
 		Source:           listing.Source,
 		ExternalID:       &listing.ExternalID,

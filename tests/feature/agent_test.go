@@ -179,17 +179,17 @@ func TestAdminsControlTheCrawler(t *testing.T) {
 	client, _ := adminClient(t)
 	queue := queuetest.New(client)
 
-	client.GetJSON("/api/v1/admin/crawler").AssertOK().AssertJSONCount("sources", 3).AssertJSONPath("paused", false)
+	client.GetJSON("/api/v1/admin/crawler").AssertOK().AssertJSONCount("sources", len(jobfeeds.All)).AssertJSONPath("paused", false)
 	client.PatchJSON("/api/v1/admin/crawler", map[string]any{
 		"paused": true, "extraTitles": []string{"Data Analyst"}, "sources": map[string]any{"RemoteOK": map[string]any{"enabled": false, "everyHours": 12}},
 	}).AssertOK().AssertJSONPath("paused", true).AssertJSONPath("extraTitles", []any{"Data Analyst"})
 	client.PatchJSON("/api/v1/admin/crawler", map[string]any{"sources": map[string]any{"Nope": map[string]any{"enabled": true}}}).AssertStatus(422)
 
 	runs := client.PostJSON("/api/v1/admin/crawler/runs", map[string]string{"source": "all"}).AssertCreated().JSON[[]map[string]any]()
-	if len(runs) != 2 {
-		t.Fatalf("started %d runs, want 2 (RemoteOK is off)", len(runs))
+	if len(runs) != len(jobfeeds.All)-1 {
+		t.Fatalf("started %d runs, want every board but RemoteOK", len(runs))
 	}
-	queue.AssertPushedTimes[jobs.CrawlJobs](2)
+	queue.AssertPushedTimes[jobs.CrawlJobs](len(jobfeeds.All) - 1)
 	client.PostJSON("/api/v1/admin/crawler/runs", map[string]string{"source": "Remotive"}).AssertConflict().AssertJSONPath("error.code", "crawl_running")
 
 	id := runs[0]["id"].(string)
@@ -202,8 +202,8 @@ func TestTheScheduleQueuesDueBoardsUnlessPaused(t *testing.T) {
 	ctx := client.Context()
 
 	runs, err := actions.DueCrawls(ctx)
-	if err != nil || len(runs) != 3 {
-		t.Fatalf("due=%d err=%v, want all 3 boards", len(runs), err)
+	if err != nil || len(runs) != len(jobfeeds.All) {
+		t.Fatalf("due=%d err=%v, want every board", len(runs), err)
 	}
 	if runs, _ := actions.DueCrawls(ctx); len(runs) != 0 {
 		t.Fatalf("queued %d again while the first runs are active", len(runs))

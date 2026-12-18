@@ -1,0 +1,143 @@
+package cvparse
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/ledongthuc/pdf"
+	"go.laravel.com/httpclient"
+
+	"app/models"
+	"app/support/ai"
+)
+
+// OpenAI parses CVs with any OpenAI-compatible chat API: Groq, OpenRouter,
+// Together, a local Ollama and others. Those APIs read text only, so a PDF's
+// text is extracted first, which loses some layout.
+type OpenAI struct {
+	BaseURL string
+	APIKey  string
+	Model   string
+	Price   *ai.Price
+}
+
+type chatResponse struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
+			Content string `json:"content"`
+			Refusal string `json:"refusal"`
+		} `json:"message"`
+	} `json:"choices"`
+	Usage struct {
+		PromptTokens     int64 `json:"prompt_tokens"`
+		CompletionTokens int64 `json:"completion_tokens"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (o *OpenAI) chat(ctx context.Context, body map[string]any) (chatResponse, ai.Usage, error) {
+	req := httpclient.AcceptJSON().JSON(body).Timeout(2 * time.Minute)
+	if o.APIKey != "" {
+		req = req.Token(o.APIKey)
+	}
+	res, err := req.Post(ctx, strings.TrimRight(o.BaseURL, "/")+"/chat/completions")
+	if err != nil {
+		return chatResponse{}, ai.Usage{}, err
+	}
+	out, err := res.JSON[chatResponse]()
+	if res.Failed() {
+		if err == nil && out.Error != nil && out.Error.Message != "" {
+			return out, ai.Usage{}, fmt.Errorf("status %d: %s", res.Status, out.Error.Message)
+		}
+		return out, ai.Usage{}, fmt.Errorf("status %d", res.Status)
+	}
+	if err != nil {
+		return out, ai.Usage{}, err
+	}
+	usage := ai.Usage{Model: cmp.Or(out.Model, o.Model), Input: out.Usage.PromptTokens, Output: out.Usage.CompletionTokens, Price: o.Price}
+	if len(out.Choices) == 0 {
+		return out, usage, errors.New("the answer had no choices")
+	}
+
+	return out, usage, nil
+}
+
+func (o *OpenAI) Parse(ctx context.Context, doc Document) (models.Resume, ai.Usage, error) {
+	text := doc.Text
+	if doc.PDF != nil {
+		var err error
+		if text, err = pdfText(doc.PDF); err != nil {
+			return models.Resume{}, ai.Usage{}, err
+		}
+	}
+	shape, _ := json.Marshal(schema)
+	out, usage, err := o.chat(ctx, map[string]any{
+		"model": o.Model,
+		"messages": []map[string]string{
+			{"role": "system", "content": instructions + "\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n" + string(shape)},
+			{"role": "user", "content": "Extract this CV.\n\n<cv>\n" + text + "\n</cv>"},
+		},
+		"response_format": map[string]string{"type": "json_object"},
+		"temperature":     0,
+	})
+	if err != nil {
+		return models.Resume{}, usage, fmt.Errorf("cvparse: %s: %w", o.Model, err)
+	}
+	choice := out.Choices[0]
+	switch {
+	case choice.Message.Refusal != "":
+		return models.Resume{}, usage, errors.New("cvparse: the model declined to read the CV")
+	case choice.FinishReason == "length":
+		return models.Resume{}, usage, errors.New("cvparse: the model's answer was cut off")
+	}
+	var p parsed
+	content := strings.TrimSpace(choice.Message.Content)
+	content = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(content, "```json"), "```"), "```")
+	if err := json.Unmarshal([]byte(content), &p); err != nil {
+		return models.Resume{}, usage, fmt.Errorf("cvparse: reading the model's answer: %w", err)
+	}
+
+	return p.resume(), usage, nil
+}
+
+// Ping makes the smallest call that proves the link, key and model work.
+func (o *OpenAI) Ping(ctx context.Context) (ai.Usage, error) {
+	_, usage, err := o.chat(ctx, map[string]any{
+		"model":      o.Model,
+		"messages":   []map[string]string{{"role": "user", "content": "Reply with the word OK."}},
+		"max_tokens": 16,
+	})
+
+	return usage, err
+}
+
+func pdfText(data []byte) (string, error) {
+	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return "", fmt.Errorf("cvparse: opening the PDF: %w", err)
+	}
+	plain, err := r.GetPlainText()
+	if err != nil {
+		return "", fmt.Errorf("cvparse: reading the PDF: %w", err)
+	}
+	text, err := io.ReadAll(plain)
+	if err != nil {
+		return "", fmt.Errorf("cvparse: reading the PDF: %w", err)
+	}
+	if strings.TrimSpace(string(text)) == "" {
+		return "", ErrEmpty
+	}
+
+	return string(text), nil
+}

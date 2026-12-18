@@ -16,16 +16,40 @@ import (
 	"app/support/ai"
 )
 
-const model = "claude-opus-5-5"
+// DefaultClaudeModel reads CVs unless an admin picks another model.
+const DefaultClaudeModel = "claude-opus-5-5"
 
 // Claude parses CVs with the Claude API, reading PDFs natively so layout, columns
 // and tables survive.
 type Claude struct {
 	client anthropic.Client
+	model  string
 }
 
-func NewClaude(apiKey string) *Claude {
-	return &Claude{client: anthropic.NewClient(option.WithAPIKey(apiKey))}
+// NewClaude builds a parser for the Anthropic API. An empty model or base URL
+// keeps the default.
+func NewClaude(apiKey, model, baseURL string) *Claude {
+	opts := []option.RequestOption{option.WithAPIKey(apiKey)}
+	if baseURL != "" {
+		opts = append(opts, option.WithBaseURL(baseURL))
+	}
+
+	return &Claude{client: anthropic.NewClient(opts...), model: cmp.Or(model, DefaultClaudeModel)}
+}
+
+// Ping makes the smallest call that proves the key and model work.
+func (c *Claude) Ping(ctx context.Context) (ai.Usage, error) {
+	msg, err := c.client.Messages.New(ctx, anthropic.MessageNewParams{
+		Model:        anthropic.Model(c.model),
+		MaxTokens:    512,
+		Messages:     []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("Reply with the word OK."))},
+		OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow},
+	})
+	if err != nil {
+		return ai.Usage{}, err
+	}
+
+	return ai.Usage{Model: string(msg.Model), Input: msg.Usage.InputTokens, Output: msg.Usage.OutputTokens}, nil
 }
 
 const instructions = `You read CVs and return the candidate's details as structured data.
@@ -111,7 +135,7 @@ func (c *Claude) Parse(ctx context.Context, doc Document) (models.Resume, ai.Usa
 	}
 
 	msg, err := c.client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
-		Model:     model,
+		Model:     anthropic.Model(c.model),
 		MaxTokens: 16000,
 		System:    []anthropic.BetaTextBlockParam{{Text: instructions}},
 		Messages: []anthropic.BetaMessageParam{
