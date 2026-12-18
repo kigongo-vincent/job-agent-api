@@ -227,3 +227,26 @@ func plural(n int, noun string) string {
 
 	return fmt.Sprintf("%d %ss", n, noun)
 }
+
+// RefreshDrafts reattaches documents and recounts what's missing on every one
+// of the user's drafts. Run it whenever their documents change, so a draft
+// that waited on a file picks it up.
+func RefreshDrafts(ctx context.Context, user *models.User) error {
+	drafts, err := model.Query[models.Application]().WhereEq("user_id", user.ID).WhereEq("stage", "draft").WhereNotNull("draft").Get(ctx)
+	if err != nil {
+		return fmt.Errorf("loading drafts: %w", err)
+	}
+	for i := range drafts {
+		application := &drafts[i]
+		if err := RefreshDraft(ctx, user, application); err != nil {
+			return err
+		}
+		if _, err := db.Table("applications").WhereEq("id", application.ID).Update(ctx, db.Values{
+			"draft": *application.Draft, "missing": application.Missing, "needs": application.Needs,
+		}); err != nil {
+			return fmt.Errorf("saving draft %s: %w", application.ID, err)
+		}
+	}
+
+	return nil
+}

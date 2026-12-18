@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/handlers/documents"
 	"app/models"
 	"app/services"
@@ -102,6 +103,9 @@ func Store(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 		imported = append(imported, document)
+	}
+	if err := actions.RefreshDrafts(r, models.CurrentUser(r)); err != nil {
+		return web.Fail(err)
 	}
 
 	return web.Created(imported)

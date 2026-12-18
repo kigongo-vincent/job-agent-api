@@ -8,10 +8,12 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
+	"go.laravel.com/model"
 	"go.laravel.com/queue"
 
 	"app/actions"
 	"app/jobs"
+	"app/models"
 )
 
 // FetchJobs crawls every enabled job board now, in this process.
@@ -94,3 +96,26 @@ func queueDueCrawls(ctx context.Context) error {
 }
 
 func onWorker(host laravel.Host) bool { return host.Kind == laravel.HostWorker }
+
+// RefreshDrafts recounts every draft against its owner's current documents.
+type RefreshDrafts struct{}
+
+func (*RefreshDrafts) Name() string { return "drafts:refresh" }
+func (*RefreshDrafts) Description() string {
+	return "Reattach documents to every draft and recount what's missing"
+}
+
+func (*RefreshDrafts) Run(ctx context.Context, c *console.Console) error {
+	users, err := model.Query[models.User]().WhereRaw("id in (select user_id from applications where stage = 'draft')").Get(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range users {
+		if err := actions.RefreshDrafts(ctx, &users[i]); err != nil {
+			return err
+		}
+	}
+	c.Line(fmt.Sprintf("Refreshed drafts for %d people.", len(users)))
+
+	return nil
+}

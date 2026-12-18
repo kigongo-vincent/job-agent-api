@@ -92,6 +92,9 @@ func TestApplyingHoldsADraftUntilQuestionsAndDocumentsAreFilled(t *testing.T) {
 	}
 	client.Upload("/api/v1/documents", map[string][]string{"kind": {"cv"}}, webtest.File{Field: "file", Name: "cv.pdf", Content: pdf}).AssertCreated()
 
+	// Documents added after the draft was made count straight away in the list.
+	client.GetJSON("/api/v1/applications").AssertOK().AssertJSONPath("0.missing", float64(2)).AssertJSONPath("0.needs", "2 questions")
+
 	client.GetJSON("/api/v1/applications/"+app.ID+"/draft").
 		AssertOK().
 		AssertJSONPathWhere("documents.0.docId", func(id string) bool { return id != "" })

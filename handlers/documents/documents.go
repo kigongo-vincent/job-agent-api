@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 	"app/support/apierror"
@@ -106,6 +107,9 @@ func Store(r *web.Request) *web.Response {
 	if err := model.Create(r, &document); err != nil {
 		return web.Fail(err)
 	}
+	if err := actions.RefreshDrafts(r, models.CurrentUser(r)); err != nil {
+		return web.Fail(err)
+	}
 
 	return web.Created(document)
 }
@@ -134,6 +138,9 @@ func Update(r *web.Request) *web.Response {
 		if err := model.Update(r, &document, values); err != nil {
 			return web.Fail(err)
 		}
+		if err := actions.RefreshDrafts(r, models.CurrentUser(r)); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return web.JSON(document)
@@ -146,6 +153,9 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if err := model.Update(r, &document, db.Values{"deleted_at": date.Now(r)}); err != nil {
+		return web.Fail(err)
+	}
+	if err := actions.RefreshDrafts(r, models.CurrentUser(r)); err != nil {
 		return web.Fail(err)
 	}
 

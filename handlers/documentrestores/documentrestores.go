@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/handlers/documents"
 	"app/models"
 )
@@ -27,6 +28,9 @@ func Store(r *web.Request) *web.Response {
 		}
 	}
 	if err := model.Update(r, &document, db.Values{"deleted_at": nil}); err != nil {
+		return web.Fail(err)
+	}
+	if err := actions.RefreshDrafts(r, user); err != nil {
 		return web.Fail(err)
 	}
 
