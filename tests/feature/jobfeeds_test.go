@@ -68,3 +68,32 @@ func TestUgandaBoardsListOnsiteRoles(t *testing.T) {
 		t.Fatalf("ugandan jobline=%+v err=%v", ujl, err)
 	}
 }
+
+func TestGreatUgandaJobsReadsJobPageMicrodata(t *testing.T) {
+	client, _ := onboardedUser(t)
+	page := `<div itemscope itemtype='http://schema.org/JobPosting'>
+<div itemprop='title' style='display:none'>SOFTWARE DEVELOPER</div>
+<div itemprop='datePosted' style='display:none'>2026-12-18T05:22:16+00:00</div>
+<div itemprop='hiringOrganization' itemscope itemtype='http://schema.org/Organization'>
+<div itemprop='name' style='display:none'>Microfinance Support Centre Limited</div>
+<div itemprop='logo' style='display:none'>https://cdn.greatugandajobs.com/logo.jpg</div></div>
+<div itemprop='addressLocality' style='display:none'>Kampala</div>
+<div itemprop='addressCountry' style='display:none'>Uganda</div>
+<div itemprop='occupationalCategory' style='display:none'>Computer &amp; IT, Science &amp; Engineering</div>
+<div itemprop='description' style='display:none'><p><span>Design and build <strong>web apps</strong>.</span></p></div>
+<div itemprop='skills' style='display:none'>Go</div></div>`
+	httpclienttest.New(client).
+		Respond("www.greatugandajobs.com/job-categories/newest-jobs/*", httpclienttest.Text(`<a class="jobtitle" href="/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052">x</a><a class="jobtitle" href="/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052">y</a>`)).
+		Respond("www.greatugandajobs.com/job-categories/job-detail/*", httpclienttest.Text(page))
+
+	got, err := jobfeeds.GreatUgandaJobs(client.Context(), nil)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("great uganda jobs=%+v err=%v", got, err)
+	}
+	job := got[0]
+	if job.Title != "Software Developer" || job.Company != "Microfinance Support Centre Limited" || job.Location != "Kampala" ||
+		job.WorkMode != "onsite" || job.Summary != "Design and build web apps." || len(job.Tags) != 2 || job.Tags[0] != "Computer & IT" ||
+		job.URL != "https://www.greatugandajobs.com/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052" || job.PostedAt.IsZero() {
+		t.Fatalf("great uganda jobs listing=%+v", job)
+	}
+}

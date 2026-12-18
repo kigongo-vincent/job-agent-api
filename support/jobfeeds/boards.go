@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"html"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -414,4 +415,109 @@ func orDefault(s, fallback string) string {
 	}
 
 	return s
+}
+
+// greatUgandaJobsIT is the board's Computer & IT category, newest first. The
+// site renders on the server, so each job page carries schema.org microdata.
+const greatUgandaJobsIT = "https://www.greatugandajobs.com/job-categories/newest-jobs/category-computer-it-jobs-in-uganda-13"
+
+var (
+	greatUgandaJobsListing = regexp.MustCompile(`class="jobtitle" href="(/job-categories/job-detail/[^"]+)"`)
+	microdataField         = regexp.MustCompile(`itemprop='(\w+)'[^>]*>([^<]*)</div>`)
+	microdataDescription   = regexp.MustCompile(`(?s)itemprop='description'[^>]*>(.*?)<div itemprop='`)
+)
+
+// GreatUgandaJobs reads the newest page of IT jobs on greatugandajobs.com,
+// then each job's page, within its robots.txt.
+func GreatUgandaJobs(ctx context.Context, _ []string) ([]Listing, error) {
+	page, err := pageClient().Get(ctx, greatUgandaJobsIT)
+	if err != nil {
+		return nil, fmt.Errorf("great uganda jobs: %w", err)
+	}
+	if page.Failed() {
+		return nil, fmt.Errorf("great uganda jobs: status %d", page.Status)
+	}
+	var links []string
+	seen := map[string]bool{}
+	for _, m := range greatUgandaJobsListing.FindAllStringSubmatch(string(page.Body), -1) {
+		if link := "https://www.greatugandajobs.com" + m[1]; !seen[link] {
+			seen[link] = true
+			links = append(links, link)
+		}
+	}
+	if len(links) > brighterMondayPages {
+		links = links[:brighterMondayPages]
+	}
+
+	var listings []Listing
+	for _, link := range links {
+		select {
+		case <-ctx.Done():
+			return listings, ctx.Err()
+		case <-time.After(politeDelay):
+		}
+		res, err := pageClient().Get(ctx, link)
+		if err != nil || res.Failed() {
+			continue
+		}
+		if listing, ok := microdataPosting(string(res.Body), link); ok {
+			listing.Source = "Great Uganda Jobs"
+			listings = append(listings, listing)
+		}
+	}
+
+	return listings, nil
+}
+
+// microdataPosting reads a page's schema.org JobPosting microdata. Each
+// property appears once, so the first value of a name is the posting's.
+func microdataPosting(page, link string) (Listing, bool) {
+	start := strings.Index(page, "schema.org/JobPosting")
+	if start < 0 {
+		return Listing{}, false
+	}
+	page = page[start:]
+	fields := map[string]string{}
+	for _, m := range microdataField.FindAllStringSubmatch(page, -1) {
+		if _, ok := fields[m[1]]; !ok {
+			fields[m[1]] = strings.TrimSpace(html.UnescapeString(m[2]))
+		}
+	}
+	summary := ""
+	if m := microdataDescription.FindStringSubmatch(page); m != nil {
+		summary = PlainText(m[1])
+	}
+	posted, _ := time.Parse(time.RFC3339, fields["datePosted"])
+	listing := Listing{
+		ExternalID:  link,
+		Title:       calmCaps(fields["title"]),
+		Company:     fields["name"],
+		CompanyLogo: fields["logo"],
+		Location:    orDefault(strings.Join(nonEmpty(fields["addressLocality"], fields["addressCountry"]), ", "), "Uganda"),
+		WorkMode:    "onsite",
+		URL:         link,
+		Summary:     summary,
+		Tags:        splitTags(fields["occupationalCategory"]),
+		PostedAt:    posted.UTC(),
+	}
+
+	return listing, listing.Title != "" && listing.Company != ""
+}
+
+// calmCaps turns an all-capitals title like "SOFTWARE DEVELOPER" into
+// "Software Developer", leaving mixed case alone.
+func calmCaps(s string) string {
+	s = strings.TrimSpace(s)
+	if s != strings.ToUpper(s) || s == strings.ToLower(s) {
+		return s
+	}
+	words := strings.Fields(strings.ToLower(s))
+	for i, w := range words {
+		if len(w) <= 3 && i > 0 && (w == "and" || w == "of" || w == "the" || w == "for" || w == "in") {
+			continue
+		}
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+
+	return strings.Join(words, " ")
 }
