@@ -26,9 +26,12 @@ import (
 	"app/handlers/applications"
 	"app/handlers/applicationsends"
 	"app/handlers/checklistitems"
+	"app/handlers/documentdrivecopies"
 	"app/handlers/documentrestores"
 	"app/handlers/documents"
 	"app/handlers/drafts"
+	"app/handlers/drivedocuments"
+	"app/handlers/drivepicker"
 	"app/handlers/feedback"
 	"app/handlers/googleaccess"
 	"app/handlers/googlelogin"
@@ -94,6 +97,9 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/integrations/google/revoke", googleaccess.Destroy)
 		route.Post("/integrations/google/test-email", googletestemails.Store)
 		route.Get("/ai/usage", aiusage.Show)
+		route.Get("/integrations/google/picker", drivepicker.Show)
+		route.Post("/documents/drive", drivedocuments.Store)
+		route.Post("/documents/{document}/drive", documentdrivecopies.Store)
 		route.Post("/integrations/google/test-event", googletestevents.Store)
 
 		route.Get("/home/summary", home.Show)

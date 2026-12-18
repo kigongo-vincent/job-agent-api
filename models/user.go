@@ -28,6 +28,7 @@ type User struct {
 	SuspendedAt     *time.Time                     `json:"suspended_at"`
 	LastSeenAt      *time.Time                     `json:"last_seen_at"`
 	AICapCents      *int                           `json:"-"`
+	DriveFolderID   *string                        `json:"-"`
 	CreatedAt       time.Time                      `json:"created_at"`
 	UpdatedAt       time.Time                      `json:"updated_at"`
 }
@@ -36,6 +37,7 @@ type User struct {
 type GoogleGrants struct {
 	GmailSend bool `json:"gmailSend"`
 	GmailRead bool `json:"gmailRead"`
+	Drive     bool `json:"drive"`
 	Calendar  bool `json:"calendar"`
 }
 

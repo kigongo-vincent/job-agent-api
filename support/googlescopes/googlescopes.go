@@ -11,11 +11,14 @@ const (
 	GmailSend = "https://www.googleapis.com/auth/gmail.send"
 	GmailRead = "https://www.googleapis.com/auth/gmail.readonly"
 	Calendar  = "https://www.googleapis.com/auth/calendar.events"
+	// Drive only reaches files the user picks or that Njia creates, which
+	// Google treats as non-sensitive.
+	Drive = "https://www.googleapis.com/auth/drive.file"
 )
 
-var byGrant = map[string]string{"gmailSend": GmailSend, "gmailRead": GmailRead, "calendar": Calendar}
+var byGrant = map[string]string{"gmailSend": GmailSend, "gmailRead": GmailRead, "calendar": Calendar, "drive": Drive}
 
-// IsGrant reports whether name is one of gmailSend, gmailRead, or calendar.
+// IsGrant reports whether name is one of gmailSend, gmailRead, calendar or drive.
 func IsGrant(name string) bool {
 	_, ok := byGrant[name]
 
@@ -40,5 +43,6 @@ func Grants(scopes []string) models.GoogleGrants {
 		GmailSend: slices.Contains(scopes, GmailSend),
 		GmailRead: slices.Contains(scopes, GmailRead),
 		Calendar:  slices.Contains(scopes, Calendar),
+		Drive:     slices.Contains(scopes, Drive),
 	}
 }

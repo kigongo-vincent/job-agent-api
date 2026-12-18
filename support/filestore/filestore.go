@@ -8,15 +8,20 @@ package filestore
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"go.laravel.com/config"
 	"go.laravel.com/storage"
+	"go.laravel.com/str"
 	"go.laravel.com/web"
 )
 
 type Store interface {
 	// Put stores the upload under dir and returns the path to keep for it.
 	Put(ctx context.Context, dir string, file *web.Upload) (string, error)
+	// PutBytes stores data that didn't arrive as an upload, such as a file
+	// imported from Google Drive. ext is the extension without the dot.
+	PutBytes(ctx context.Context, dir, ext string, data []byte) (string, error)
 	Get(ctx context.Context, path string) ([]byte, error)
 	Delete(ctx context.Context, path string) error
 }
@@ -66,6 +71,15 @@ type Disk struct {
 
 func (d Disk) Put(ctx context.Context, dir string, file *web.Upload) (string, error) {
 	return file.Store(ctx, storage.Use(d.Name), dir)
+}
+
+func (d Disk) PutBytes(ctx context.Context, dir, ext string, data []byte) (string, error) {
+	path := strings.TrimSuffix(dir, "/") + "/" + str.Random(40)
+	if ext != "" {
+		path += "." + ext
+	}
+
+	return path, storage.Use(d.Name).Put(ctx, path, data)
 }
 
 func (d Disk) Get(ctx context.Context, path string) ([]byte, error) {

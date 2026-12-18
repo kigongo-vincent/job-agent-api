@@ -1,11 +1,13 @@
 package filestore
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"time"
@@ -37,6 +39,10 @@ func NewCloudinary(url string) (*Cloudinary, error) {
 	return &Cloudinary{cld: cld}, nil
 }
 
+func (c *Cloudinary) PutBytes(ctx context.Context, dir, ext string, data []byte) (string, error) {
+	return c.upload(ctx, dir, "."+ext, bytes.NewReader(data))
+}
+
 func (c *Cloudinary) Put(ctx context.Context, dir string, file *web.Upload) (string, error) {
 	f, err := file.Open()
 	if err != nil {
@@ -44,12 +50,16 @@ func (c *Cloudinary) Put(ctx context.Context, dir string, file *web.Upload) (str
 	}
 	defer f.Close()
 
+	return c.upload(ctx, dir, filepath.Ext(file.Name), f)
+}
+
+func (c *Cloudinary) upload(ctx context.Context, dir, ext string, data io.Reader) (string, error) {
 	// Raw assets keep their extension in the public ID, which downloads need.
 	id := make([]byte, 16)
 	_, _ = rand.Read(id)
-	publicID := fmt.Sprintf("njia/%s/%s%s", strings.Trim(dir, "/"), hex.EncodeToString(id), strings.ToLower(filepath.Ext(file.Name)))
+	publicID := fmt.Sprintf("njia/%s/%s%s", strings.Trim(dir, "/"), hex.EncodeToString(id), strings.ToLower(ext))
 
-	res, err := c.cld.Upload.Upload(ctx, f, uploader.UploadParams{
+	res, err := c.cld.Upload.Upload(ctx, data, uploader.UploadParams{
 		PublicID:     publicID,
 		ResourceType: api.File,
 		Type:         delivery,

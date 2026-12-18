@@ -31,6 +31,7 @@ import (
 var (
 	ErrNotConnected = apierror.New(http.StatusConflict, "google_not_connected", "Connect Google in Settings first.")
 	ErrReconnect    = apierror.New(http.StatusConflict, "google_reconnect", "Google access has expired. Reconnect it in Settings.")
+	ErrNotFound     = apierror.New(http.StatusNotFound, "google_not_found", "Google couldn't find that file, or Njia can't open it.")
 	errGoogle       = apierror.New(http.StatusBadGateway, "google_failed", "Google didn't accept the request. Try again in a minute.")
 )
 
@@ -97,22 +98,33 @@ func call[T any](ctx context.Context, user *models.User, method, endpoint string
 
 func send[T any](ctx context.Context, user *models.User, method, endpoint string, build func(*httpclient.Client) *httpclient.Client) (T, error) {
 	var zero T
-	access, err := accessToken(ctx, user)
+	res, err := do(ctx, user, method, endpoint, build)
 	if err != nil {
 		return zero, err
 	}
+
+	return res.JSON[T]()
+}
+
+func do(ctx context.Context, user *models.User, method, endpoint string, build func(*httpclient.Client) *httpclient.Client) (*httpclient.Response, error) {
+	access, err := accessToken(ctx, user)
+	if err != nil {
+		return nil, err
+	}
 	res, err := build(httpclient.Token(access)).Send(ctx, method, endpoint)
 	if err != nil {
-		return zero, fmt.Errorf("calling google: %w", err)
+		return nil, fmt.Errorf("calling google: %w", err)
 	}
 	switch {
 	case res.Status == http.StatusUnauthorized, res.Status == http.StatusForbidden:
-		return zero, ErrReconnect
+		return nil, ErrReconnect
+	case res.Status == http.StatusNotFound:
+		return nil, ErrNotFound
 	case res.Failed():
-		return zero, errGoogle.With(map[string]string{"detail": res.Text()})
+		return nil, errGoogle.With(map[string]string{"detail": res.Text()})
 	}
 
-	return res.JSON[T]()
+	return res, nil
 }
 
 // Mail is an email sent from the user's own Gmail address. HTML wins over

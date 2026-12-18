@@ -32,7 +32,7 @@ type Grants struct {
 
 func (f *Grants) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Scopes, rule.Required, rule.Each(rule.In("gmailSend", "gmailRead", "calendar"))),
+		rule.Field(&f.Scopes, rule.Required, rule.Each(rule.In("gmailSend", "gmailRead", "calendar", "drive"))),
 		rule.Field(&f.ReturnTo, rule.Max(2048)),
 	)
 }
@@ -90,6 +90,8 @@ func Destroy(r *web.Request) *web.Response {
 			grants.GmailRead = false
 		case "calendar":
 			grants.Calendar = false
+		case "drive":
+			grants.Drive = false
 		}
 	}
 
@@ -115,7 +117,7 @@ func revoke(r *web.Request, token *crypt.Encrypted[social.Token]) {
 
 func hasAll(grants models.GoogleGrants, scopes []string) bool {
 	return !slices.ContainsFunc(scopes, func(scope string) bool {
-		return (scope == "gmailSend" && !grants.GmailSend) || (scope == "gmailRead" && !grants.GmailRead) || (scope == "calendar" && !grants.Calendar)
+		return (scope == "gmailSend" && !grants.GmailSend) || (scope == "gmailRead" && !grants.GmailRead) || (scope == "calendar" && !grants.Calendar) || (scope == "drive" && !grants.Drive)
 	})
 }
 

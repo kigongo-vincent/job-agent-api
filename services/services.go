@@ -21,6 +21,9 @@ type Services struct {
 	Files filestore.Store
 	// StorageDriver names the backend Files uses: local, r2 or cloudinary.
 	StorageDriver string
+	// GooglePickerKey is the browser API key the Google Picker needs to show
+	// people's Drive files. Empty hides "Add from Google Drive".
+	GooglePickerKey string
 	// Admin is the account the server creates on start when it doesn't exist yet.
 	Admin AdminAccount
 }
@@ -37,9 +40,10 @@ func New(env *config.Env, app *laravel.App) Services {
 		panic(err)
 	}
 	s := Services{
-		FrontendURL:   strings.TrimRight(env.String("FRONTEND_URL", "http://localhost:5173"), "/"),
-		Files:         files,
-		StorageDriver: env.String("STORAGE_DRIVER", "local"),
+		FrontendURL:     strings.TrimRight(env.String("FRONTEND_URL", "http://localhost:5173"), "/"),
+		Files:           files,
+		StorageDriver:   env.String("STORAGE_DRIVER", "local"),
+		GooglePickerKey: env.String("GOOGLE_PICKER_API_KEY", ""),
 		Admin: AdminAccount{
 			Email:    strings.ToLower(env.String("ADMIN_EMAIL", "admin@njia.it")),
 			Password: env.String("ADMIN_PASSWORD", "Njia@2026"),
