@@ -323,3 +323,28 @@ func appendLog(lines []models.CrawlerLogLine, at time.Time, text string, kind ..
 
 	return lines
 }
+
+// StartEnabledCrawls queues a run for every enabled board that isn't already
+// crawling, unless an admin paused the crawler. The caller dispatches them.
+func StartEnabledCrawls(ctx context.Context, trigger string) ([]models.CrawlerRun, error) {
+	settings, err := CrawlerSettingsOf(ctx)
+	if err != nil || settings.Paused {
+		return nil, err
+	}
+	var runs []models.CrawlerRun
+	for _, name := range SourceNames() {
+		if !settings.Sources.V[name].Enabled {
+			continue
+		}
+		run, err := StartCrawl(ctx, name, trigger)
+		if errors.Is(err, ErrCrawlRunning) {
+			continue
+		}
+		if err != nil {
+			return runs, err
+		}
+		runs = append(runs, run)
+	}
+
+	return runs, nil
+}
