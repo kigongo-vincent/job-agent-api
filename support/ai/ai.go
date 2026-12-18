@@ -10,9 +10,14 @@ type Usage struct {
 	Output     int64
 	CacheRead  int64
 	CacheWrite int64
+	// WebSearches is how many web searches the call ran, billed per search.
+	WebSearches int64
 	// Price, when set, is the provider's own rate and replaces the table.
 	Price *Price
 }
+
+// WebSearchMicros is one web search: $10 per thousand.
+const WebSearchMicros = 10_000
 
 // Price is US dollars per million tokens.
 type Price struct{ Input, Output float64 }
@@ -38,8 +43,9 @@ var unknown = price{5, 25, 0.50}
 
 // CostMicros is what u cost, in millionths of a US dollar.
 func CostMicros(u Usage) int64 {
+	searches := u.WebSearches * WebSearchMicros
 	if u.Price != nil {
-		return int64(float64(u.Input)*u.Price.Input + float64(u.Output)*u.Price.Output)
+		return searches + int64(float64(u.Input)*u.Price.Input+float64(u.Output)*u.Price.Output)
 	}
 	p, ok := prices[u.Model]
 	if !ok {
@@ -54,5 +60,5 @@ func CostMicros(u Usage) int64 {
 		p = unknown
 	}
 	// Dollars per million tokens equals micro-dollars per token.
-	return int64(float64(u.Input)*p.input + float64(u.Output)*p.output + float64(u.CacheRead)*p.cacheRead + float64(u.CacheWrite)*p.input*1.25)
+	return searches + int64(float64(u.Input)*p.input+float64(u.Output)*p.output+float64(u.CacheRead)*p.cacheRead+float64(u.CacheWrite)*p.input*1.25)
 }

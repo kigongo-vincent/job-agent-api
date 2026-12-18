@@ -82,6 +82,24 @@ var Ticks = []laravel.Tick{
 		When:  onWorker,
 		Run:   queueDueCrawls,
 	},
+	{
+		Name:   "app.ai-job-search",
+		Every:  time.Hour,
+		Jitter: 5 * time.Minute,
+		When:   onWorker,
+		Run:    queueDueWebSearches,
+	},
+}
+
+func queueDueWebSearches(ctx context.Context) error {
+	ids, err := actions.DueWebSearches(ctx)
+	for _, id := range ids {
+		if _, dispatchErr := queue.Dispatch(ctx, jobs.SearchJobsWithAI{UserID: id}); dispatchErr != nil {
+			err = errors.Join(err, dispatchErr)
+		}
+	}
+
+	return err
 }
 
 func queueDueCrawls(ctx context.Context) error {

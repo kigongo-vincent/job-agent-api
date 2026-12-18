@@ -2,6 +2,7 @@ package routes
 
 import (
 	"app/handlers/agentactivity"
+	"app/handlers/jobwebsearches"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -104,6 +105,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/integrations/google/test-email", googletestemails.Store)
 		route.Get("/agent/activities", agentactivity.Index)
 		route.Get("/agent/stream", agentactivity.Stream)
+		route.Post("/jobs/web-search", jobwebsearches.Store)
 		route.Get("/ai/usage", aiusage.Show)
 		route.Get("/integrations/google/picker", drivepicker.Show)
 		route.Post("/documents/drive", drivedocuments.Store)

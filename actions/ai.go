@@ -28,6 +28,7 @@ const AICVReading = "cv_reading"
 var AIFeatures = []AIFeature{
 	{Key: AICVReading, Label: "CV reading", Detail: "Fills in the profile from an uploaded CV"},
 	{Key: AICoverLetter, Label: "Cover letters", Detail: "Writes a cover letter for a job from the profile"},
+	{Key: AIJobSearch, Label: "Web job search", Detail: "Searches the web for jobs that fit each person's search, adding to what the crawler finds"},
 }
 
 var (

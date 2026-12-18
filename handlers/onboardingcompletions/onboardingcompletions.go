@@ -55,6 +55,10 @@ func crawlForNewSearch(r *web.Request) error {
 			return dispatchErr
 		}
 	}
+	if err != nil {
+		return err
+	}
+	_, err = queue.Dispatch(r, jobs.SearchJobsWithAI{UserID: models.CurrentUser(r).ID})
 
 	return err
 }

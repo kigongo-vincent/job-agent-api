@@ -9,6 +9,7 @@ import (
 
 	"app/support/cvparse"
 	"app/support/filestore"
+	"app/support/jobsearch"
 )
 
 type Services struct {
@@ -18,6 +19,8 @@ type Services struct {
 	FrontendURL string
 	// CV, when set, replaces the provider admins chose; tests set a fake.
 	CV cvparse.Parser
+	// JobSearch, when set, replaces the web job search; tests set a fake.
+	JobSearch jobsearch.Finder
 	// Files holds users' uploads on the backend STORAGE_DRIVER picks.
 	Files filestore.Store
 	// StorageDriver names the backend Files uses: local, r2 or cloudinary.
