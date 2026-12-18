@@ -129,6 +129,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/applications", applications.Index)
 		route.Post("/applications", applications.Store)
 		route.Delete("/applications", applications.DestroyMany)
+		route.Get("/applications/{application}", applications.Show)
 		route.Patch("/applications/{application}", applications.Update)
 		route.Delete("/applications/{application}", applications.Destroy)
 		route.Get("/applications/{application}/draft", drafts.Show)

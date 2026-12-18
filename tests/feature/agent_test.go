@@ -71,6 +71,16 @@ func TestSendingAnEmailApplicationGoesOutFromGmail(t *testing.T) {
 	})
 	client.AssertDatabaseHas("applications", map[string]any{"id": app.ID, "stage": "submitted", "detail": "Sent from Gmail", "gmail_thread_id": "thread-1", "send_at": nil})
 	client.PostJSON("/api/v1/applications/"+app.ID+"/send-now", nil).AssertConflict().AssertJSONPath("error.code", "not_queued")
+
+	client.GetJSON("/api/v1/applications/"+app.ID).AssertOK().
+		AssertJSONPath("email.sent", true).
+		AssertJSONPath("email.to", "jobs@nilehealth.example").
+		AssertJSONPath("email.threadUrl", "https://mail.google.com/mail/#all/thread-1").
+		AssertJSONPath("documents.0.fileName", "cv.pdf").
+		AssertJSONPath("questions.0.answer", "I build health software.").
+		AssertJSONPath("timeline.1.label", "Applied").
+		AssertJSONPathWhere("job.location", func(l string) bool { return l != "" })
+	client.GetJSON("/api/v1/applications/nope").AssertNotFound()
 }
 
 func TestAnApplicationMovedBackToDraftsIsNotSent(t *testing.T) {
