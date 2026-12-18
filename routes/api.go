@@ -13,6 +13,7 @@ import (
 	"app/handlers/activationresends"
 	"app/handlers/activations"
 	adminai "app/handlers/admin/ai"
+	adminaimodels "app/handlers/admin/aimodels"
 	adminaitests "app/handlers/admin/aitests"
 	adminaiusers "app/handlers/admin/aiusers"
 	adminapplications "app/handlers/admin/applications"
@@ -193,6 +194,7 @@ func admin(route *routing.Router) {
 	route.Patch("/admin/ai", adminai.Update)
 	route.Patch("/admin/ai/users/{user}", adminaiusers.Update)
 	route.Post("/admin/ai/test", adminaitests.Store)
+	route.Post("/admin/ai/models", adminaimodels.Store)
 	route.Get("/admin/secrets", adminsecrets.Index)
 	route.Put("/admin/secrets/{name}", adminsecrets.Update)
 	route.Delete("/admin/secrets/{name}", adminsecrets.Destroy)

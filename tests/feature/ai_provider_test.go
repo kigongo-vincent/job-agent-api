@@ -52,16 +52,17 @@ func TestAdminsPointAIAtAnyCompatibleLink(t *testing.T) {
 func TestAdminsManageSecretsWithoutSeeingThem(t *testing.T) {
 	client, _ := adminClient(t)
 
-	client.GetJSON("/api/v1/admin/secrets").AssertOK().AssertJSONPath("0.name", "ANTHROPIC_API_KEY").AssertJSONPath("0.source", "")
-	res := client.PutJSON("/api/v1/admin/secrets/ANTHROPIC_API_KEY", map[string]string{"value": "sk-ant-abcdefgh9876"}).AssertOK().
+	// AI keys live in Admin → AI, so only the Picker key is listed here.
+	client.GetJSON("/api/v1/admin/secrets").AssertOK().AssertJSONCount("", 1).AssertJSONPath("0.name", "GOOGLE_PICKER_API_KEY").AssertJSONPath("0.source", "")
+	res := client.PutJSON("/api/v1/admin/secrets/GOOGLE_PICKER_API_KEY", map[string]string{"value": "AIzaabcdefgh9876"}).AssertOK().
 		AssertJSONPath("0.source", "app").AssertJSONPath("0.hint", "…9876")
-	if strings.Contains(res.Body, "sk-ant-abcdefgh") {
+	if strings.Contains(res.Body, "AIzaabcdefgh") {
 		t.Fatal("the secret came back in the response")
 	}
 	client.PutJSON("/api/v1/admin/secrets/SLACK_WEBHOOK", map[string]string{"value": "https://hooks.example/x"}).AssertOK().
-		AssertJSONPath("3.name", "SLACK_WEBHOOK").AssertJSONPath("3.custom", true)
+		AssertJSONPath("1.name", "SLACK_WEBHOOK").AssertJSONPath("1.custom", true)
 	client.PutJSON("/api/v1/admin/secrets/bad-name", map[string]string{"value": "x"}).AssertStatus(422)
-	client.DeleteJSON("/api/v1/admin/secrets/SLACK_WEBHOOK").AssertOK().AssertJSONCount("", 3)
+	client.DeleteJSON("/api/v1/admin/secrets/SLACK_WEBHOOK").AssertOK().AssertJSONCount("", 1)
 
 	user, err := factories.User.Create(client.Context())
 	if err != nil {

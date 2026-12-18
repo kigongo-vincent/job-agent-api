@@ -21,7 +21,15 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(states)
+	// AI keys are set in Admin → AI, next to the link and model they go with.
+	shown := []actions.SecretState{}
+	for _, st := range states {
+		if st.Name != actions.SecretAnthropicKey && st.Name != actions.SecretAIKey {
+			shown = append(shown, st)
+		}
+	}
+
+	return web.JSON(shown)
 }
 
 type Value struct {
