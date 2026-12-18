@@ -1,0 +1,133 @@
+package actions
+
+import (
+	"context"
+	"time"
+
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+// Job is a posting as one user sees it: the posting plus how well it fits them.
+type Job struct {
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Company     string     `json:"company"`
+	CompanyLogo *string    `json:"companyLogo"`
+	Location    string     `json:"location"`
+	WorkMode    string     `json:"workMode"`
+	Salary      *string    `json:"salary"`
+	Source      string     `json:"source"`
+	Channel     string     `json:"channel"`
+	PostedAt    time.Time  `json:"postedAt"`
+	Deadline    *time.Time `json:"deadline"`
+	Score       int        `json:"score"`
+	Matched     []string   `json:"matched"`
+	Missing     []string   `json:"missing"`
+	Rationale   string     `json:"rationale"`
+	Flags       []string   `json:"flags"`
+	State       string     `json:"state"`
+	Feedback    *string    `json:"feedback"`
+}
+
+// JobDetail is the full posting, shown when the user opens a job.
+type JobDetail struct {
+	Job
+	Summary          string         `json:"summary"`
+	Responsibilities []string       `json:"responsibilities"`
+	Requirements     []string       `json:"requirements"`
+	Benefits         []string       `json:"benefits"`
+	Profile          CompanyProfile `json:"profile"`
+}
+
+type CompanyProfile struct {
+	Name         string  `json:"name"`
+	Logo         *string `json:"logo"`
+	Tagline      string  `json:"tagline"`
+	About        string  `json:"about"`
+	Industry     string  `json:"industry"`
+	Size         string  `json:"size"`
+	Founded      *int    `json:"founded"`
+	Headquarters string  `json:"headquarters"`
+	Website      *string `json:"website"`
+	Verified     bool    `json:"verified"`
+	ReplyDays    *int    `json:"replyDays"`
+	OpenRoles    int     `json:"openRoles"`
+}
+
+// JobOf builds the user's view of a match. The match must have its posting and company loaded.
+func JobOf(match models.JobMatch) Job {
+	posting := match.JobPosting
+	company := posting.Company
+
+	return Job{
+		ID:          posting.ID,
+		Title:       posting.Title,
+		Company:     company.Name,
+		CompanyLogo: company.Logo,
+		Location:    posting.Location,
+		WorkMode:    posting.WorkMode,
+		Salary:      posting.Salary,
+		Source:      posting.Source,
+		Channel:     posting.Channel,
+		PostedAt:    posting.PostedAt,
+		Deadline:    posting.Deadline,
+		Score:       match.Score,
+		Matched:     orEmpty(match.Matched.V),
+		Missing:     orEmpty(match.Missing.V),
+		Rationale:   match.Rationale,
+		Flags:       orEmpty(posting.Flags.V),
+		State:       match.State,
+		Feedback:    match.Feedback,
+	}
+}
+
+// MatchOf finds the user's match for a posting, with the posting and company loaded.
+func MatchOf(ctx context.Context, user *models.User, postingID string) (models.JobMatch, error) {
+	return model.Query[models.JobMatch]().
+		With("job_posting.company").
+		WhereEq("user_id", user.ID).
+		WhereEq("job_posting_id", postingID).
+		First(ctx)
+}
+
+// JobDetailOf adds the full posting and its company to a match.
+func JobDetailOf(ctx context.Context, user *models.User, match models.JobMatch) (JobDetail, error) {
+	posting := match.JobPosting
+	company := posting.Company
+
+	openRoles, err := model.Query[models.JobPosting]().WhereEq("company_id", company.ID).Count(ctx)
+	if err != nil {
+		return JobDetail{}, err
+	}
+
+	return JobDetail{
+		Job:              JobOf(match),
+		Summary:          posting.Summary,
+		Responsibilities: orEmpty(posting.Responsibilities.V),
+		Requirements:     orEmpty(posting.Requirements.V),
+		Benefits:         orEmpty(posting.Benefits.V),
+		Profile: CompanyProfile{
+			Name:         company.Name,
+			Logo:         company.Logo,
+			Tagline:      company.Tagline,
+			About:        company.About,
+			Industry:     company.Industry,
+			Size:         company.Size,
+			Founded:      company.Founded,
+			Headquarters: company.Headquarters,
+			Website:      company.Website,
+			Verified:     company.Verified,
+			OpenRoles:    int(openRoles),
+		},
+	}, nil
+}
+
+func orEmpty[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+
+	return items
+}

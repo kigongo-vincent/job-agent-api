@@ -1,0 +1,96 @@
+package commands
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/console"
+	"go.laravel.com/queue"
+
+	"app/actions"
+	"app/jobs"
+)
+
+// FetchJobs crawls every enabled job board now, in this process.
+type FetchJobs struct{}
+
+func (*FetchJobs) Name() string        { return "jobs:fetch" }
+func (*FetchJobs) Description() string { return "Crawl the enabled job boards now and score new jobs" }
+
+func (*FetchJobs) Run(ctx context.Context, c *console.Console) error {
+	settings, err := actions.CrawlerSettingsOf(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range actions.SourceNames() {
+		if !settings.Sources.V[name].Enabled {
+			continue
+		}
+		run, err := actions.StartCrawl(ctx, name, "command")
+		if errors.Is(err, actions.ErrCrawlRunning) {
+			c.Line(name + ": already running.")
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := actions.RunCrawl(ctx, run.ID); err != nil {
+			return err
+		}
+		c.Line(name + ": done.")
+	}
+
+	return nil
+}
+
+// SyncInbox reads employer replies in Gmail and moves applications along.
+type SyncInbox struct{}
+
+func (*SyncInbox) Name() string { return "mail:sync" }
+func (*SyncInbox) Description() string {
+	return "Read replies to sent applications and update their stages"
+}
+
+func (*SyncInbox) Run(ctx context.Context, c *console.Console) error {
+	n, err := actions.SyncInbox(ctx)
+	if err != nil {
+		return err
+	}
+	c.Line(fmt.Sprintf("%d applications updated.", n))
+
+	return nil
+}
+
+// Ticks run the agent's background work inside the queue worker, so a
+// deployment that runs queue:work needs no cron entry for it.
+var Ticks = []laravel.Tick{
+	{
+		Name:   "app.mail-sync",
+		Every:  10 * time.Minute,
+		Jitter: time.Minute,
+		When:   onWorker,
+		Run:    func(ctx context.Context) error { _, err := actions.SyncInbox(ctx); return err },
+	},
+	{
+		Name:  "app.crawler",
+		Every: time.Minute,
+		When:  onWorker,
+		Run:   queueDueCrawls,
+	},
+}
+
+func queueDueCrawls(ctx context.Context) error {
+	runs, err := actions.DueCrawls(ctx)
+	for _, run := range runs {
+		if _, dispatchErr := queue.Dispatch(ctx, jobs.CrawlJobs{RunID: run.ID}); dispatchErr != nil {
+			err = errors.Join(err, dispatchErr)
+		}
+	}
+
+	return err
+}
+
+func onWorker(host laravel.Host) bool { return host.Kind == laravel.HostWorker }

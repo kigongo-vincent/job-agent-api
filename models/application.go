@@ -1,0 +1,71 @@
+package models
+
+import (
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+// Stages are the board's columns, in order.
+var Stages = []string{"draft", "submitted", "responded", "interview", "offer", "closed"}
+
+// Application is one job the user applied to, or is about to.
+type Application struct {
+	model.Model
+	ID             string          `json:"id" db:",ulid"`
+	UserID         int64           `json:"-"`
+	JobPostingID   *string         `json:"-"`
+	Title          string          `json:"title"`
+	Company        string          `json:"company"`
+	CompanyLogo    *string         `json:"companyLogo"`
+	Stage          string          `json:"stage"`
+	Detail         *string         `json:"detail"`
+	Channel        string          `json:"channel"`
+	Missing        int             `json:"missing" db:",default"`
+	Needs          *string         `json:"needs"`
+	Draft          *db.JSON[Draft] `json:"-"`
+	UpdatedBy      string          `json:"updatedBy" db:",default"`
+	SentTo         *string         `json:"-"`
+	GmailMessageID *string         `json:"-"`
+	GmailThreadID  *string         `json:"-"`
+	SyncedAt       *time.Time      `json:"-"`
+	SubmittedAt    *time.Time      `json:"-"`
+	RespondedAt    *time.Time      `json:"-"`
+	InterviewedAt  *time.Time      `json:"-"`
+	OfferedAt      *time.Time      `json:"-"`
+	CreatedAt      time.Time       `json:"-"`
+	UpdatedAt      time.Time       `json:"updatedAt"`
+}
+
+// Draft is everything an application still needs before it can be sent.
+type Draft struct {
+	ApplicationID string          `json:"applicationId"`
+	Reason        string          `json:"reason"`
+	Channel       string          `json:"channel"`
+	To            *string         `json:"to"`
+	Subject       *string         `json:"subject"`
+	Message       *string         `json:"message"`
+	Questions     []DraftQuestion `json:"questions"`
+	Documents     []DraftDocument `json:"documents"`
+}
+
+// DraftQuestion is a question on the employer's form that the profile doesn't answer.
+type DraftQuestion struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Hint     string   `json:"hint,omitempty"`
+	Kind     string   `json:"kind"`
+	Options  []string `json:"options,omitempty"`
+	Required bool     `json:"required"`
+	Answer   string   `json:"answer"`
+}
+
+// DraftDocument is a document the job asks for; DocID is the user's file chosen for it.
+type DraftDocument struct {
+	ID       string  `json:"id"`
+	Kind     string  `json:"kind"`
+	Label    string  `json:"label"`
+	Required bool    `json:"required"`
+	DocID    *string `json:"docId"`
+}
