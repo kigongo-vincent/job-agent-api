@@ -57,8 +57,13 @@ func Store(r *web.Request) *web.Response {
 	if byEmail {
 		detail = "Sending from Gmail now"
 		if undo > 0 {
-			detail = fmt.Sprintf("Sends from Gmail in %d min · move it back to drafts to cancel", int(undo.Minutes()))
+			detail = "Queued to send from Gmail · move it back to drafts to cancel"
 		}
+	}
+	var sendAt *time.Time
+	if byEmail {
+		at := date.Now(r).Add(undo)
+		sendAt = &at
 	}
 
 	err = db.Transaction(r, func(ctx context.Context) error {
@@ -69,6 +74,7 @@ func Store(r *web.Request) *web.Response {
 			"needs":        nil,
 			"updated_by":   "user",
 			"submitted_at": date.Now(r),
+			"send_at":      sendAt,
 		}); err != nil {
 			return err
 		}

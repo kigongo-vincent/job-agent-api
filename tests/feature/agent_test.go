@@ -57,6 +57,10 @@ func TestSendingAnEmailApplicationGoesOutFromGmail(t *testing.T) {
 
 	app := sentApplication(t, client)
 	queue.AssertPushed(func(job queuetest.Job[jobs.SendApplication]) bool { return job.Job.ApplicationID == app.ID })
+	client.GetJSON("/api/v1/applications").AssertOK().AssertJSONPathWhere("0.sendsAt", func(at string) bool { return at != "" })
+
+	client.PostJSON("/api/v1/applications/"+app.ID+"/send-now", nil).AssertOK()
+	queue.AssertPushedTimes[jobs.SendApplication](2)
 
 	client.Attempt(jobs.SendApplication{ApplicationID: app.ID}).AssertSucceeded()
 	gmail.AssertSent(func(r *httpclienttest.Request) bool {
@@ -65,7 +69,8 @@ func TestSendingAnEmailApplicationGoesOutFromGmail(t *testing.T) {
 			strings.Contains(body, "To: jobs@nilehealth.example") &&
 			strings.Contains(body, `filename="cv.pdf"`)
 	})
-	client.AssertDatabaseHas("applications", map[string]any{"id": app.ID, "stage": "submitted", "detail": "Sent from Gmail", "gmail_thread_id": "thread-1"})
+	client.AssertDatabaseHas("applications", map[string]any{"id": app.ID, "stage": "submitted", "detail": "Sent from Gmail", "gmail_thread_id": "thread-1", "send_at": nil})
+	client.PostJSON("/api/v1/applications/"+app.ID+"/send-now", nil).AssertConflict().AssertJSONPath("error.code", "not_queued")
 }
 
 func TestAnApplicationMovedBackToDraftsIsNotSent(t *testing.T) {
@@ -74,7 +79,7 @@ func TestAnApplicationMovedBackToDraftsIsNotSent(t *testing.T) {
 	gmail := httpclienttest.New(client)
 
 	app := sentApplication(t, client)
-	client.PatchJSON("/api/v1/applications/"+app.ID, map[string]any{"stage": "draft"}).AssertOK()
+	client.PatchJSON("/api/v1/applications/"+app.ID, map[string]any{"stage": "draft"}).AssertOK().AssertJSONPath("sendsAt", nil)
 
 	client.Attempt(jobs.SendApplication{ApplicationID: app.ID}).AssertSucceeded()
 	gmail.AssertNothingSent()

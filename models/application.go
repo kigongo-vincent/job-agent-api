@@ -30,12 +30,15 @@ type Application struct {
 	GmailMessageID *string         `json:"-"`
 	GmailThreadID  *string         `json:"-"`
 	SyncedAt       *time.Time      `json:"-"`
-	SubmittedAt    *time.Time      `json:"-"`
-	RespondedAt    *time.Time      `json:"-"`
-	InterviewedAt  *time.Time      `json:"-"`
-	OfferedAt      *time.Time      `json:"-"`
-	CreatedAt      time.Time       `json:"-"`
-	UpdatedAt      time.Time       `json:"updatedAt"`
+	// SendAt is when a queued email application goes out from Gmail; nil
+	// once it's sent, or for applications that aren't emailed.
+	SendAt        *time.Time `json:"sendsAt"`
+	SubmittedAt   *time.Time `json:"-"`
+	RespondedAt   *time.Time `json:"-"`
+	InterviewedAt *time.Time `json:"-"`
+	OfferedAt     *time.Time `json:"-"`
+	CreatedAt     time.Time  `json:"-"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
 // Draft is everything an application still needs before it can be sent.

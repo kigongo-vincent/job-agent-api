@@ -71,6 +71,7 @@ func (j SendApplication) Handle(ctx context.Context) error {
 		"sent_to":          *draft.To,
 		"gmail_message_id": sent.ID,
 		"gmail_thread_id":  sent.ThreadID,
+		"send_at":          nil,
 	})
 }
 
@@ -83,7 +84,7 @@ func (j SendApplication) Failed(ctx context.Context, err error) error {
 	_, updateErr := db.Table("applications").
 		WhereEq("id", j.ApplicationID).
 		WhereNull("gmail_message_id").
-		Update(ctx, db.Values{"stage": "draft", "detail": reason, "submitted_at": nil})
+		Update(ctx, db.Values{"stage": "draft", "detail": reason, "submitted_at": nil, "send_at": nil})
 
 	return updateErr
 }

@@ -26,6 +26,7 @@ import (
 	adminusers "app/handlers/admin/users"
 	"app/handlers/aiusage"
 	"app/handlers/applications"
+	"app/handlers/applicationsendnows"
 	"app/handlers/applicationsends"
 	"app/handlers/checklistitems"
 	"app/handlers/coverletterfiles"
@@ -137,6 +138,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Delete("/applications/{application}/cover-letter", coverletters.Destroy)
 		route.Get("/applications/{application}/cover-letter/pdf", coverletterfiles.Show)
 		route.Post("/applications/{application}/send", applicationsends.Store)
+		route.Post("/applications/{application}/send-now", applicationsendnows.Store)
 
 		route.Get("/prep", prep.Show)
 		route.Delete("/prep/interviews/{interview}", interviews.Destroy)

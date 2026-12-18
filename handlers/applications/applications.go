@@ -137,6 +137,9 @@ func Update(r *web.Request) *web.Response {
 	}
 	if form.Stage != "draft" {
 		values["missing"] = 0
+	} else {
+		// Moving it back cancels a queued send; the job checks the stage too.
+		values["send_at"] = nil
 	}
 	if err := model.Update(r, &application, values); err != nil {
 		return web.Fail(err)
