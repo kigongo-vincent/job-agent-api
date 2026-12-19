@@ -1,0 +1,18 @@
+# Secrets and users' uploads must never end up in an image.
+.env*
+storage
+
+.git
+.agents
+.air.toml
+node_modules
+public/build
+public/hot
+bootstrap/ssr
+tests
+/app
+*.log
+*.md
+Dockerfile
+compose.yaml
+docker

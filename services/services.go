@@ -42,7 +42,7 @@ func New(env *config.Env, app *laravel.App) Services {
 	}
 	s := Services{
 		Env:           env,
-		FrontendURL:   strings.TrimRight(env.String("FRONTEND_URL", "http://localhost:5173"), "/"),
+		FrontendURL:   FrontendURL(env.String("FRONTEND_URL", "")),
 		Files:         files,
 		StorageDriver: env.String("STORAGE_DRIVER", "local"),
 		Admin: AdminAccount{
@@ -51,6 +51,16 @@ func New(env *config.Env, app *laravel.App) Services {
 		},
 	}
 	return s
+}
+
+// FrontendURL returns the web app's address as browsers send it in Origin, from
+// FRONTEND_URL's value.
+func FrontendURL(value string) string {
+	if value == "" {
+		value = "http://localhost:5173"
+	}
+
+	return strings.TrimRight(value, "/")
 }
 
 func From(ctx context.Context) *Services {

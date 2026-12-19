@@ -1,0 +1,77 @@
+# Njia's backend for a server: Postgres, the API and the queue worker.
+#
+#   sh docker/setup.sh                                              once
+#   docker compose --env-file .env.production up -d --build         each deploy
+name: njia-api
+
+x-app: &app
+  image: njia-api
+  env_file: .env.production
+  environment: &env
+    APP_ENV: production
+    APP_DEBUG: 'false'
+    APP_KEY: ${APP_KEY:?run docker/setup.sh first}
+    # Without its own password the server would create the admin with the one in
+    # the public source code.
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run docker/setup.sh first}
+    DATABASE_URL: postgres://njia:${DB_PASSWORD:?run docker/setup.sh first}@db:5432/njia?sslmode=disable
+    SERVER_HOST: 0.0.0.0
+    SERVER_PORT: 8080
+    # The port is only open to this machine, so whatever calls it is the proxy
+    # that handles HTTPS.
+    TRUSTED_PROXIES: ${TRUSTED_PROXIES:-*}
+  volumes:
+    - uploads:/srv/njia/storage
+  restart: unless-stopped
+  logging:
+    options: { max-size: 10m, max-file: '5' }
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: njia
+      POSTGRES_DB: njia
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run docker/setup.sh first}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U njia -d njia']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    build: .
+    command: ['migrate', '--force']
+    restart: 'no'
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *app
+    # Put Caddy, nginx or a load balancer with HTTPS in front of this.
+    ports:
+      - '127.0.0.1:${API_PORT:-8080}:8080'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO /dev/null http://127.0.0.1:8080/up']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Sends applications, crawls the job boards, applies and reads replies.
+  worker:
+    <<: *app
+    command: ['queue:work', '--concurrency=4']
+    stop_grace_period: 5m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  db:
+  uploads:

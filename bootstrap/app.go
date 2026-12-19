@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"os"
+	"strings"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -36,12 +39,23 @@ func Options() laravel.Options {
 		},
 		Errors: web.Errors{Respond: apierror.Respond},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// The proxy that handles HTTPS says who the visitor is and that they came
+			// over HTTPS. "*" trusts whichever proxy calls, so only set it when the
+			// port isn't open to the internet.
+			if proxies := os.Getenv("TRUSTED_PROXIES"); proxies != "" {
+				m.Proxies = strings.Split(proxies, ",")
+			}
 			m.Web.Append(auth.Session[models.User]{})
 			// The web app signs in with a session cookie, so the API runs the same
 			// cookie, session, CSRF, and auth middleware as web pages...
 			m.API.Append(m.Web...)
 			// The app and API may sit on sibling subdomains (app.example.com, api.example.com)...
 			m.Replace(middleware.ValidateCSRFToken{AllowSameSite: true})
+			// ...so the browser may send the cookie from the app's address, and no other.
+			m.Replace(middleware.HandleCORS{
+				AllowedOrigins:   []string{services.FrontendURL(os.Getenv("FRONTEND_URL"))},
+				AllowCredentials: true,
+			})
 
 			m.Web.Append(inertia.Middleware{
 				Share:     share,
