@@ -59,18 +59,19 @@ func TestFramedFollowsTheLinkButNotIntoThisNetwork(t *testing.T) {
 	ctx, sites := context.Background(), Sites{Private: true}
 
 	for path, want := range map[string]bool{"/open": true, "/moved": true, "/shut": false, "/gone": false} {
-		at, ok := sites.Framed(ctx, server.URL+path, "http://app.njia.test")
+		place := sites.Find(ctx, server.URL+path, "http://app.njia.test")
+		at, ok := place.URL, place.Framed
 		if ok != want || ok && !strings.HasSuffix(at, "/open") {
 			t.Errorf("%s: %s %v", path, at, ok)
 		}
 	}
-	if _, ok := sites.Framed(ctx, server.URL+"/open", "https://app.njia.test"); ok {
+	if sites.Find(ctx, server.URL+"/open", "https://app.njia.test").Framed {
 		t.Error("http can't be shown inside https")
 	}
-	if _, ok := sites.Framed(ctx, server.URL+"/open", server.URL); ok {
+	if sites.Find(ctx, server.URL+"/open", server.URL).Framed {
 		t.Error("the app may not frame itself")
 	}
-	if _, ok := (Sites{}).Framed(ctx, server.URL+"/open", "http://app.njia.test"); ok {
+	if (Sites{}).Find(ctx, server.URL+"/open", "http://app.njia.test").Framed {
 		t.Error("it reached a private address")
 	}
 }
@@ -90,6 +91,20 @@ func TestUnfillable(t *testing.T) {
 		change(&p)
 		if Unfillable(p) == "" {
 			t.Errorf("%s would be filled in", name)
+		}
+	}
+}
+
+func TestApplyLink(t *testing.T) {
+	at, _ := url.Parse("https://www.greatugandajobs.com/jobs/job-detail/job-1")
+	for body, want := range map[string]string{
+		`<a href="https://ads.test/x">Apply now</a><strong>Job application procedure</strong><p>Interested? <a href="https://hr.acme.test/jobs/1?a=1&amp;b=2">Click Here to Apply Now</a></p><a href='/jobs'>All</a>`: "https://hr.acme.test/jobs/1?a=1&b=2",
+		`<a href="/company-application-form?form[company]=Health Access">Click here to submit your application now</a>`:                                                                                               "https://www.greatugandajobs.com/company-application-form?form[company]=Health%20Access",
+		`<strong>Job application procedure</strong>Email jobs@acme.test <a href='/jobs'>All</a><a href="https://x.test/">Apply</a>`:                                                                                   "",
+		`<a href="/jobs/apply-tips">How to apply</a> <a href="mailto:hr@acme.test">Apply</a> <a href="https://www.facebook.com/x">Click here</a>`:                                                                     "",
+	} {
+		if got := applyLink(body, at); got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }

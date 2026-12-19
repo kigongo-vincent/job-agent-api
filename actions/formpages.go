@@ -75,15 +75,7 @@ func KeepFormAnswers(ctx context.Context, user *models.User, id string, question
 		return nil
 	}
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		application, err := model.Query[models.Application]().WhereEq("user_id", user.ID).WhereEq("id", id).LockForUpdate().First(ctx)
-		if err != nil {
-			return err
-		}
-		if application.Draft == nil {
-			return nil
-		}
-		draft := cloneDraft(application.Draft.V)
+	return changeDraft(ctx, user, id, func(draft *models.Draft) {
 		for _, q := range questions {
 			at := slices.IndexFunc(draft.Questions, func(have models.DraftQuestion) bool { return have.ID == q.ID })
 			switch {
@@ -93,6 +85,28 @@ func KeepFormAnswers(ctx context.Context, user *models.User, id string, question
 				draft.Questions[at] = q
 			}
 		}
+	})
+}
+
+// KeepFormAddress remembers where the employer's form is, so the job board's
+// slow advert is only followed once.
+func KeepFormAddress(ctx context.Context, user *models.User, id, address string) error {
+	return changeDraft(ctx, user, id, func(draft *models.Draft) { draft.ApplyURL = &address })
+}
+
+// changeDraft changes a draft as it is now, so nothing the user saved
+// meanwhile is lost.
+func changeDraft(ctx context.Context, user *models.User, id string, change func(draft *models.Draft)) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		application, err := model.Query[models.Application]().WhereEq("user_id", user.ID).WhereEq("id", id).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		if application.Draft == nil {
+			return nil
+		}
+		draft := cloneDraft(application.Draft.V)
+		change(&draft)
 
 		return saveDraft(ctx, user, &application, draft, application.UpdatedBy)
 	})

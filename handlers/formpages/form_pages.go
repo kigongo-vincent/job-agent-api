@@ -17,6 +17,8 @@ type page struct {
 	URL string `json:"url"`
 	// Framed is whether their site lets the app show it.
 	Framed bool `json:"framed"`
+	// Advert is set when it's only a job board's page about the job.
+	Advert bool `json:"advert"`
 	// Fillable is whether the browser extension may fill it in.
 	Fillable bool                `json:"fillable"`
 	Details  []models.FormAnswer `json:"details"`
@@ -41,7 +43,12 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	s := services.From(r)
-	at, framed := s.Sites.Framed(r, address, s.FrontendURL)
+	place := s.Sites.Find(r, address, s.FrontendURL)
+	if !place.Advert && place.URL != address {
+		if err := actions.KeepFormAddress(r, user, application.ID, place.URL); err != nil {
+			return web.Fail(err)
+		}
+	}
 
-	return web.JSON(page{URL: at, Framed: framed, Fillable: formfill.Fillable(address), Details: details, Files: files})
+	return web.JSON(page{URL: place.URL, Framed: place.Framed, Advert: place.Advert, Fillable: formfill.Fillable(place.URL), Details: details, Files: files})
 }

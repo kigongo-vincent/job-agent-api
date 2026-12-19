@@ -20,6 +20,9 @@ type formAnswers struct {
 func TestAFormIsFilledInTheUsersOwnBrowser(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, "/open", http.StatusFound)
+		}
 		if r.URL.Path == "/shut" {
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		}
@@ -53,8 +56,10 @@ func TestAFormIsFilledInTheUsersOwnBrowser(t *testing.T) {
 	if page := at(site.URL + "/shut"); page["framed"] != false || page["fillable"] != true {
 		t.Errorf("a site that refuses: %v", page)
 	}
-	page := at(site.URL + "/open")
-	if page["framed"] != true || page["url"] != site.URL+"/open" {
+	page := at(site.URL + "/moved")
+	client.GetJSON(url+"/draft").AssertOK().AssertJSONPath("applyUrl", site.URL+"/open")
+	page = at(site.URL + "/open")
+	if page["framed"] != true || page["advert"] != false || page["url"] != site.URL+"/open" {
 		t.Errorf("a site that allows it: %v", page)
 	}
 	file := page["files"].([]any)[0].(map[string]any)

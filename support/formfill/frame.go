@@ -2,8 +2,11 @@ package formfill
 
 import (
 	"context"
+	"html"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -12,38 +15,104 @@ import (
 // pages on this machine.
 type Sites struct{ Private bool }
 
-// Framed reports whether address may be shown inside the app at origin, and
-// where it leads. A page that can't be checked is taken to refuse.
-func (s Sites) Framed(ctx context.Context, address, origin string) (string, bool) {
-	if refusedHost(address) != "" || !allowed(ctx, address, s.Private) {
-		return address, false
+// Place is where an application is made.
+type Place struct {
+	URL string
+	// Framed is whether it may be shown inside the app.
+	Framed bool
+	// Advert means it's a job board's page that has no link to a form.
+	Advert bool
+}
+
+// Find follows a job board's advert to the employer's form, then checks whether
+// it may be shown inside the app at origin. A page that can't be checked is
+// taken to refuse.
+func (s Sites) Find(ctx context.Context, address, origin string) Place {
+	at, header, body := s.open(ctx, address, 25*time.Second)
+	if u, err := url.Parse(address); err == nil && boards.MatchString(u.Hostname()) {
+		link := ""
+		if at != nil {
+			link = applyLink(body, at)
+		}
+		if link == "" {
+			return Place{URL: address, Advert: true}
+		}
+		address = link
+		at, header, _ = s.open(ctx, address, 10*time.Second)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	app, err := url.Parse(origin)
+	// Browsers block plain http inside an https page, and the app itself must
+	// never run in its own frame.
+	if at == nil || err != nil || app.Scheme == "https" && at.Scheme != "https" || at.Host == app.Host || !framesAllowed(header, at, app) {
+		return Place{URL: address}
+	}
+
+	return Place{URL: at.String(), Framed: true}
+}
+
+// open gets a web page, and returns where it ended up, or nil.
+func (s Sites) open(ctx context.Context, address string, patience time.Duration) (*url.URL, http.Header, string) {
+	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
+	if refusedHost(address) != "" || !allowed(ctx, address, s.Private) {
+		return nil, nil, ""
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return address, false
+		return nil, nil, ""
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html")
 	client := &http.Client{Transport: &http.Transport{DialContext: publicDialer(s.Private).DialContext, DisableKeepAlives: true}}
 	res, err := client.Do(req)
 	if err != nil {
-		return address, false
+		return nil, nil, ""
 	}
 	defer res.Body.Close()
 	at := res.Request.URL
-	app, err := url.Parse(origin)
-	if err != nil || res.StatusCode >= http.StatusBadRequest || refusedHost(at.String()) != "" {
-		return address, false
+	if res.StatusCode >= http.StatusBadRequest || refusedHost(at.String()) != "" || !strings.Contains(res.Header.Get("Content-Type"), "html") {
+		return nil, nil, ""
 	}
-	// Browsers block plain http inside an https page, and the app itself must
-	// never run in its own frame.
-	if app.Scheme == "https" && at.Scheme != "https" || at.Host == app.Host || !strings.Contains(res.Header.Get("Content-Type"), "html") {
-		return address, false
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 3<<20))
+
+	return at, res.Header, string(body)
+}
+
+var (
+	// boards print other employers' adverts, with a link to the real form.
+	boards = regexp.MustCompile(`(?i)(^|\.)(greatugandajobs|theugandanjobline)\.com$`)
+
+	scripts   = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->`)
+	anchor    = regexp.MustCompile(`(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>`)
+	tags      = regexp.MustCompile(`<[^>]*>`)
+	procedure = regexp.MustCompile(`(?is)<strong>\s*Job application procedure\s*</strong>(.*?)<a href=['"]/jobs['"]`)
+	toApply   = regexp.MustCompile(`(?i)\bapply\b|\b(submit|send|start)\b.{0,20}\bapplication|\bclick here\b|^\s*https?://`)
+	notForms  = regexp.MustCompile(`(?i)(^|\.)(lafabsolution|facebook|twitter|x|instagram|tiktok|youtube|whatsapp|telegram|t|wa)\.(com|me)$`)
+	ownForm   = regexp.MustCompile(`(?i)application-form`)
+)
+
+// applyLink is the link an advert gives for applying, or empty.
+func applyLink(page string, at *url.URL) string {
+	page = scripts.ReplaceAllString(page, "")
+	if m := procedure.FindStringSubmatch(page); m != nil {
+		page = m[1]
+	}
+	for _, m := range anchor.FindAllStringSubmatch(page, -1) {
+		href := strings.ReplaceAll(strings.TrimSpace(html.UnescapeString(m[1]+m[2])), " ", "%20")
+		u, err := at.Parse(href)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || notForms.MatchString(u.Hostname()) {
+			continue
+		}
+		// The board's other pages aren't forms.
+		if boards.MatchString(u.Hostname()) && !ownForm.MatchString(u.Path) {
+			continue
+		}
+		if toApply.MatchString(html.UnescapeString(tags.ReplaceAllString(m[3], " "))) {
+			return u.String()
+		}
 	}
 
-	return at.String(), framesAllowed(res.Header, at, app)
+	return ""
 }
 
 // framesAllowed reads the headers the way browsers do: frame-ancestors wins
