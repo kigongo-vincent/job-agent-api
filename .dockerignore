@@ -16,3 +16,4 @@ tests
 Dockerfile
 compose.yaml
 docker
+.github

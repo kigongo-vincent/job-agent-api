@@ -1,0 +1,78 @@
+name: CI/CD [GitHub -> Docker Hub -> EC2]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: njia_test
+          POSTGRES_PASSWORD: njia_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U njia_test" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: njia_test
+      DB_USERNAME: njia_test
+      DB_PASSWORD: njia_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # One deploy at a time: a newer push waits for the running one.
+    concurrency:
+      group: deploy-ec2
+      cancel-in-progress: false
+    env:
+      IMAGE: ${{ secrets.DOCKER_USERNAME }}/${{ secrets.PROJECT_NAME }}
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PAT: ${{ secrets.DOCKER_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # No .env here: the image is the same everywhere and holds no secrets.
+      - name: Build and push the image
+        run: |
+          printf '%s' "$DOCKER_PAT" | docker login -u "$DOCKER_USERNAME" --password-stdin
+          docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+
+      # Secrets travel over SSH's input, so symbols such as $ in them stay as
+      # they are and they never show in the server's process list.
+      - name: Deploy to EC2
+        env:
+          NAME: ${{ secrets.PROJECT_NAME }}
+          HOST: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          ssh-keyscan -T 15 "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          remote() { ssh -i ~/.ssh/id_deploy -o ServerAliveInterval=15 "$HOST" "$@"; }
+
+          printf '%s' "$DOCKER_PAT" | remote "docker login -u '$DOCKER_USERNAME' --password-stdin"
+          printf '%s\n' "$ENV_FILE" | remote "umask 077; cat > ~/.$NAME.env"
+          remote "bash -s -- '$NAME' '$IMAGE:$GITHUB_SHA' ~/.$NAME.env" < docker/deploy.sh
