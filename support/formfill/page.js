@@ -127,7 +127,7 @@
         if (kind === 'radio' || group.length > 1) {
           const label = groupLabel(group)
           const options = group.map((o) => ({ id: tag(o), text: tidy(ownLabel(o) || clean(o.value)) })).filter((o) => o.text)
-          fields.push({ id: options.length ? options[0].id : tag(el), kind: kind === 'radio' ? 'choice' : 'many', label: tidy(label), hint: '', required: group.some((o) => mustFill(o, '')) || /\*|\(required\)/i.test(label), options: options.map((o) => o.text), refs: options.map((o) => o.id), name: el.name || '' })
+          fields.push({ id: options.length ? options[0].id : tag(el), kind: kind === 'radio' ? 'choice' : 'many', label: tidy(label), hint: '', required: group.some((o) => mustFill(o, '')) || /\*|\(required\)/i.test(label), options: options.map((o) => o.text), refs: options.map((o) => o.id), name: el.name || '', value: clean(group.filter((o) => o.checked || o.getAttribute('aria-checked') === 'true').map(ownLabel).join(', ')) })
           continue
         }
         const label = ownLabel(el) || nearby(el)
@@ -140,7 +140,8 @@
         const real = [...el.options].filter((o) => o.value !== '' && !o.disabled && !/^(please )?(select|choose)\b|^-+/i.test(clean(o.text)))
         field.kind = el.multiple ? 'many' : 'choice'
         field.options = real.map((o) => clean(o.text))
-        if (!real.some((o) => o.selected)) field.value = ''
+        // Without a blank option, the first one is only the browser's default.
+        if (!real.some((o) => o.selected) || (el.selectedIndex === 0 && !el.options[0].defaultSelected)) field.value = ''
       } else if (isCombo(el)) {
         field.kind = 'combo'
         const chosen = el.closest('[class*=control]')

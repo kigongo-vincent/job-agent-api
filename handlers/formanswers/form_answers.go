@@ -1,0 +1,88 @@
+// Package formanswers answers an employer's form that the user has open in
+// their own browser. The user checks it and sends it themselves.
+package formanswers
+
+import (
+	"net/http"
+	"slices"
+
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+
+	"app/actions"
+	"app/handlers/applications"
+	"app/models"
+	"app/support/apierror"
+	"app/support/formfill"
+)
+
+type Form struct {
+	URL      string           `json:"url"`
+	Title    string           `json:"title"`
+	Heading  string           `json:"heading"`
+	Fields   []formfill.Field `json:"fields"`
+	Next     string           `json:"next"`
+	Submit   string           `json:"submit"`
+	Password bool             `json:"password"`
+}
+
+func (f *Form) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.URL, rule.Required, rule.Max(4000)),
+		rule.Field(&f.Title, rule.Max(1000)),
+		rule.Field(&f.Heading, rule.Max(1000)),
+		rule.Field(&f.Fields, rule.Max(200)),
+	)
+}
+
+type answers struct {
+	Answers []formfill.Answer `json:"answers"`
+	// Left are the required questions only the user can answer.
+	Left []string `json:"left"`
+}
+
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[Form]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	user := models.CurrentUser(r)
+	application, err := applications.Find(r, user, r.PathValue("application"))
+	if err != nil {
+		return web.Fail(err)
+	}
+	if application.Stage != "draft" || actions.FormAddress(&application) == "" {
+		return web.Fail(actions.ErrFormUnavailable)
+	}
+	page := formfill.Page{URL: form.URL, Title: form.Title, Heading: form.Heading, Fields: form.Fields, Next: form.Next, Submit: form.Submit, Password: form.Password}
+	if reason := formfill.Unfillable(page); reason != "" {
+		return web.Fail(apierror.New(http.StatusUnprocessableEntity, "not_fillable", reason))
+	}
+	// What's already on the page is the user's own, so leave it.
+	page.Fields = slices.DeleteFunc(page.Fields, func(f formfill.Field) bool { return f.Value != "" })
+	if err := actions.RefreshDraft(r, user, &application); err != nil {
+		return web.Fail(err)
+	}
+	found, err := actions.AnswerForm(r, user, &application, page)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := actions.KeepFormAnswers(r, user, application.ID, found.Questions); err != nil {
+		return web.Fail(err)
+	}
+
+	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}}
+	for _, q := range found.Questions {
+		if q.Required && q.Answer == "" {
+			out.Left = append(out.Left, q.Label)
+		}
+	}
+	for _, f := range page.Fields {
+		if f.Kind == "file" && f.Required && !slices.ContainsFunc(found.Answers, func(a formfill.Answer) bool { return a.ID == f.ID }) {
+			out.Left = append(out.Left, f.Label)
+		}
+	}
+
+	return web.JSON(out)
+}

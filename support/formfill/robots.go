@@ -15,6 +15,10 @@ const agentName = "njia"
 // Allowed reports whether the site's robots.txt lets us open address. A site
 // without one allows everything.
 func (c *Chrome) Allowed(ctx context.Context, address string) bool {
+	return allowed(ctx, address, c.Private)
+}
+
+func allowed(ctx context.Context, address string, private bool) bool {
 	u, err := url.Parse(address)
 	if err != nil {
 		return false
@@ -26,7 +30,7 @@ func (c *Chrome) Allowed(ctx context.Context, address string) bool {
 		return false
 	}
 	req.Header.Set("User-Agent", UserAgent)
-	client := &http.Client{Transport: &http.Transport{DialContext: publicDialer(c.Private).DialContext, DisableKeepAlives: true}}
+	client := &http.Client{Transport: &http.Transport{DialContext: publicDialer(private).DialContext, DisableKeepAlives: true}}
 	res, err := client.Do(req)
 	if err != nil {
 		return true

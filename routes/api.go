@@ -37,6 +37,7 @@ import (
 	"app/handlers/coverletters"
 	"app/handlers/cvreadings"
 	"app/handlers/documentdrivecopies"
+	"app/handlers/documentfiles"
 	"app/handlers/documentrestores"
 	"app/handlers/documents"
 	"app/handlers/drafts"
@@ -44,6 +45,8 @@ import (
 	"app/handlers/drivepicker"
 	"app/handlers/drivepickertokens"
 	"app/handlers/feedback"
+	"app/handlers/formanswers"
+	"app/handlers/formpages"
 	"app/handlers/googleaccess"
 	"app/handlers/googlelogin"
 	"app/handlers/googletestemails"
@@ -133,6 +136,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Patch("/documents/{document}", documents.Update)
 		route.Delete("/documents/{document}", documents.Destroy)
 		route.Post("/documents/{document}/restore", documentrestores.Store)
+		route.Get("/documents/{document}/file", documentfiles.Show)
 
 		route.Get("/jobs", jobs.Index)
 		route.Get("/jobs/{job}", jobs.Show)
@@ -155,6 +159,8 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/applications/{application}/send", applicationsends.Store)
 		route.Post("/applications/{application}/form", applicationforms.Store)
 		route.Get("/applications/{application}/form/picture", applicationforms.Show)
+		route.Get("/applications/{application}/form-page", formpages.Show)
+		route.Post("/applications/{application}/form-answers", formanswers.Store)
 		route.Post("/applications/{application}/send-now", applicationsendnows.Store)
 
 		route.Get("/prep", prep.Show)

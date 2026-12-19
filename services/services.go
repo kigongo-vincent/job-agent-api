@@ -25,6 +25,8 @@ type Services struct {
 	// Browser fills in employers' web forms. Nil when no browser is set up, and
 	// users finish those applications themselves.
 	Browser formfill.Browser
+	// Sites checks whether an employer's page may be shown inside the app.
+	Sites formfill.Sites
 	// Files holds users' uploads on the backend STORAGE_DRIVER picks.
 	Files filestore.Store
 	// StorageDriver names the backend Files uses: local, r2 or cloudinary.
