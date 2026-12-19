@@ -18,6 +18,9 @@ const (
 
 var byGrant = map[string]string{"gmailSend": GmailSend, "gmailRead": GmailRead, "calendar": Calendar, "drive": Drive}
 
+// All names every grant the agent can use.
+var All = []string{"gmailSend", "gmailRead", "calendar", "drive"}
+
 // IsGrant reports whether name is one of gmailSend, gmailRead, calendar or drive.
 func IsGrant(name string) bool {
 	_, ok := byGrant[name]
@@ -44,5 +47,22 @@ func Grants(scopes []string) models.GoogleGrants {
 		GmailRead: slices.Contains(scopes, GmailRead),
 		Calendar:  slices.Contains(scopes, Calendar),
 		Drive:     slices.Contains(scopes, Drive),
+	}
+}
+
+// Names lists the grants that are on.
+func Names(g models.GoogleGrants) []string {
+	on := map[string]bool{"gmailSend": g.GmailSend, "gmailRead": g.GmailRead, "calendar": g.Calendar, "drive": g.Drive}
+
+	return slices.DeleteFunc(slices.Clone(All), func(name string) bool { return !on[name] })
+}
+
+// Without switches the named grants off.
+func Without(g models.GoogleGrants, off []string) models.GoogleGrants {
+	return models.GoogleGrants{
+		GmailSend: g.GmailSend && !slices.Contains(off, "gmailSend"),
+		GmailRead: g.GmailRead && !slices.Contains(off, "gmailRead"),
+		Calendar:  g.Calendar && !slices.Contains(off, "calendar"),
+		Drive:     g.Drive && !slices.Contains(off, "drive"),
 	}
 }

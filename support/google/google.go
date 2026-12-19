@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"mime"
@@ -26,6 +27,7 @@ import (
 
 	"app/models"
 	"app/support/apierror"
+	"app/support/googlescopes"
 )
 
 var (
@@ -49,31 +51,9 @@ func accessToken(ctx context.Context, user *models.User) (string, error) {
 		return "", ErrReconnect
 	}
 
-	client := config.From(ctx).Social.Google
-	if client == nil {
-		return "", ErrNotConnected
-	}
-	res, err := httpclient.Form(url.Values{
-		"client_id":     {client.ClientID},
-		"client_secret": {client.ClientSecret},
-		"refresh_token": {token.Refresh},
-		"grant_type":    {"refresh_token"},
-	}).Post(ctx, "https://oauth2.googleapis.com/token")
+	fresh, err := refresh(ctx, token.Refresh, "")
 	if err != nil {
-		return "", fmt.Errorf("refreshing google token: %w", err)
-	}
-	if res.ClientError() {
-		return "", ErrReconnect
-	}
-	if res.Failed() {
-		return "", errGoogle
-	}
-	fresh, err := res.JSON[struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int    `json:"expires_in"`
-	}]()
-	if err != nil {
-		return "", fmt.Errorf("reading refreshed google token: %w", err)
+		return "", err
 	}
 
 	token.Access = fresh.AccessToken
@@ -83,6 +63,64 @@ func accessToken(ctx context.Context, user *models.User) (string, error) {
 	}
 
 	return token.Access, nil
+}
+
+type refreshed struct {
+	AccessToken string `json:"access_token"`
+	ExpiresIn   int    `json:"expires_in"`
+	Scope       string `json:"scope"`
+}
+
+// refresh trades a refresh token for an access token, limited to scope unless
+// it's empty.
+func refresh(ctx context.Context, refreshToken, scope string) (refreshed, error) {
+	client := config.From(ctx).Social.Google
+	if client == nil {
+		return refreshed{}, ErrNotConnected
+	}
+	form := url.Values{
+		"client_id":     {client.ClientID},
+		"client_secret": {client.ClientSecret},
+		"refresh_token": {refreshToken},
+		"grant_type":    {"refresh_token"},
+	}
+	if scope != "" {
+		form.Set("scope", scope)
+	}
+	res, err := httpclient.Form(form).Post(ctx, "https://oauth2.googleapis.com/token")
+	if err != nil {
+		return refreshed{}, fmt.Errorf("refreshing google token: %w", err)
+	}
+	if res.ClientError() {
+		return refreshed{}, ErrReconnect
+	}
+	if res.Failed() {
+		return refreshed{}, errGoogle
+	}
+	fresh, err := res.JSON[refreshed]()
+	if err != nil {
+		return refreshed{}, fmt.Errorf("reading refreshed google token: %w", err)
+	}
+
+	return fresh, nil
+}
+
+// DriveOnlyToken issues an access token that reaches nothing but the Drive
+// files the user picks, safe to give their browser. It refuses any token that
+// turns out to carry more, such as Gmail.
+func DriveOnlyToken(ctx context.Context, user *models.User) (token string, expiresIn int, err error) {
+	if user.GoogleToken == nil || user.GoogleToken.Value.Refresh == "" {
+		return "", 0, ErrReconnect
+	}
+	fresh, err := refresh(ctx, user.GoogleToken.Value.Refresh, googlescopes.Drive)
+	if err != nil {
+		return "", 0, err
+	}
+	if strings.TrimSpace(fresh.Scope) != googlescopes.Drive {
+		return "", 0, errors.New("google issued a token for more than Drive")
+	}
+
+	return fresh.AccessToken, fresh.ExpiresIn, nil
 }
 
 // call sends one JSON request to a Google API and decodes the answer into T.

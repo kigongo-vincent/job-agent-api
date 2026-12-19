@@ -21,6 +21,7 @@ import (
 	"app/actions"
 	"app/models"
 	"app/support/apierror"
+	"app/support/googlescopes"
 )
 
 var errGoogleNotConfigured = apierror.New(http.StatusServiceUnavailable, "google_not_configured", "Google isn't set up on this server yet.")
@@ -52,7 +53,7 @@ func Store(r *web.Request) *web.Response {
 	}
 
 	if hasAll(user.GoogleGrants.V, form.Scopes) {
-		if user.OnboardedAt == nil {
+		if user.OnboardedAt == nil && workspace.OnboardingStep == "connect" {
 			workspace.Advance("connect")
 			if err := model.Save(r, workspace); err != nil {
 				return web.Fail(err)
@@ -81,22 +82,16 @@ func Destroy(r *web.Request) *web.Response {
 	}
 	user := models.CurrentUser(r)
 
-	grants := user.GoogleGrants.V
+	grants := googlescopes.Without(user.GoogleGrants.V, form.Scopes)
+	off := slices.Clone(user.GoogleOff.V)
 	for _, scope := range form.Scopes {
-		switch scope {
-		case "gmailSend":
-			grants.GmailSend = false
-		case "gmailRead":
-			grants.GmailRead = false
-		case "calendar":
-			grants.Calendar = false
-		case "drive":
-			grants.Drive = false
+		if !slices.Contains(off, scope) {
+			off = append(off, scope)
 		}
 	}
 
-	values := db.Values{"google_grants": db.NewJSON(grants)}
-	if grants == (models.GoogleGrants{}) && user.GoogleToken != nil {
+	values := db.Values{"google_grants": db.NewJSON(grants), "google_off": db.NewJSON(off)}
+	if !grants.Any() && user.GoogleToken != nil {
 		revoke(r, user.GoogleToken)
 		values["google_token"] = nil
 	}

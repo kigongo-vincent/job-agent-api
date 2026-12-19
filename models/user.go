@@ -23,14 +23,17 @@ type User struct {
 	ProviderID      *string                        `json:"-"`
 	GoogleToken     *crypt.Encrypted[social.Token] `json:"-"`
 	GoogleGrants    db.JSON[GoogleGrants]          `json:"-"`
-	OnboardedAt     *time.Time                     `json:"onboarded_at"`
-	Role            string                         `json:"role" db:",default"`
-	SuspendedAt     *time.Time                     `json:"suspended_at"`
-	LastSeenAt      *time.Time                     `json:"last_seen_at"`
-	AICapCents      *int                           `json:"-"`
-	DriveFolderID   *string                        `json:"-"`
-	CreatedAt       time.Time                      `json:"created_at"`
-	UpdatedAt       time.Time                      `json:"updated_at"`
+	// GoogleOff names the grants the user switched off in Njia. Google may still
+	// list them on the next sign-in; they stay off until switched on here.
+	GoogleOff     db.JSON[[]string] `json:"-" db:",default"`
+	OnboardedAt   *time.Time        `json:"onboarded_at"`
+	Role          string            `json:"role" db:",default"`
+	SuspendedAt   *time.Time        `json:"suspended_at"`
+	LastSeenAt    *time.Time        `json:"last_seen_at"`
+	AICapCents    *int              `json:"-"`
+	DriveFolderID *string           `json:"-"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
 }
 
 // GoogleGrants records which optional Google scopes the user has granted.
@@ -40,6 +43,12 @@ type GoogleGrants struct {
 	Drive     bool `json:"drive"`
 	Calendar  bool `json:"calendar"`
 }
+
+// Any reports whether at least one scope is granted.
+func (g GoogleGrants) Any() bool { return g != GoogleGrants{} }
+
+// All reports whether every scope the agent can use is granted.
+func (g GoogleGrants) All() bool { return g.GmailSend && g.GmailRead && g.Drive && g.Calendar }
 
 var _ auth.Authenticatable = User{}
 

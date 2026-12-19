@@ -86,3 +86,34 @@ func TestDriveNeedsTheGrant(t *testing.T) {
 	}
 	client.ActingAs(&user).PostJSON("/api/v1/documents/drive", map[string]any{"fileIds": []string{"x"}, "kind": "cv"}).AssertConflict().AssertJSONPath("error.code", "grant_missing")
 }
+
+func TestThePickerReusesDriveAccessWithoutExposingGmail(t *testing.T) {
+	const driveScope = "https://www.googleapis.com/auth/drive.file"
+	for name, c := range map[string]struct{ scope, want string }{
+		"drive only":  {driveScope, "drive-only"},
+		"more access": {driveScope + " https://www.googleapis.com/auth/gmail.send", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, _ := driveUser(t, nil)
+			google := httpclienttest.New(client).
+				Respond("oauth2.googleapis.com/token", httpclienttest.JSON(map[string]any{"access_token": "drive-only", "expires_in": 3599, "scope": c.scope}))
+
+			client.PostJSON("/api/v1/integrations/google/picker/token", nil).AssertOK().AssertJSONPath("value", c.want)
+			google.AssertSent(func(r *httpclienttest.Request) bool { return strings.Contains(string(r.Body), "drive.file") })
+		})
+	}
+}
+
+func TestOnboardingStartsFromACVInDrive(t *testing.T) {
+	client, user := driveUser(t, nil)
+	httpclienttest.New(client).
+		Respond("www.googleapis.com/drive/v3/files/cv-1?alt=media*", httpclienttest.Text(string(pdf))).
+		Respond("www.googleapis.com/drive/v3/files/cv-1*", httpclienttest.JSON(map[string]any{"id": "cv-1", "name": "Amina.pdf", "mimeType": "application/pdf", "webViewLink": "https://drive.google.com/cv-1"})).
+		Respond("www.googleapis.com/drive/v3/files/photo?alt=media*", httpclienttest.Text("png")).
+		Respond("www.googleapis.com/drive/v3/files/photo*", httpclienttest.JSON(map[string]any{"id": "photo", "name": "me.png", "mimeType": "image/png"}))
+
+	client.PostJSON("/api/v1/onboarding/cv/drive", map[string]string{"fileId": "photo"}).AssertStatus(422).AssertJSONPath("error.code", "unsupported_file")
+	client.PostJSON("/api/v1/onboarding/cv/drive", map[string]string{"fileId": "cv-1"}).
+		AssertOK().AssertJSONPath("step", "profile").AssertJSONPath("profile.source", "cv")
+	client.AssertDatabaseHas("documents", map[string]any{"user_id": user.ID, "kind": "cv", "file_name": "Amina.pdf", "drive_file_id": "cv-1"})
+}

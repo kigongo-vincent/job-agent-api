@@ -40,6 +40,7 @@ import (
 	"app/handlers/drafts"
 	"app/handlers/drivedocuments"
 	"app/handlers/drivepicker"
+	"app/handlers/drivepickertokens"
 	"app/handlers/feedback"
 	"app/handlers/googleaccess"
 	"app/handlers/googlelogin"
@@ -90,6 +91,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/onboarding", onboarding.Show)
 		route.Patch("/onboarding", onboarding.Update)
 		route.Post("/onboarding/cv", onboarding.StoreCV)
+		route.Post("/onboarding/cv/drive", onboarding.StoreDriveCV)
 		route.Post("/onboarding/manual-profile", onboarding.StoreManual)
 		route.Put("/onboarding/profile", onboarding.UpdateProfile)
 		route.Put("/onboarding/market", onboarding.UpdateMarket)
@@ -109,6 +111,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/jobs/web-search", jobwebsearches.Store)
 		route.Get("/ai/usage", aiusage.Show)
 		route.Get("/integrations/google/picker", drivepicker.Show)
+		route.Post("/integrations/google/picker/token", drivepickertokens.Store)
 		route.Post("/documents/drive", drivedocuments.Store)
 		route.Post("/documents/{document}/drive", documentdrivecopies.Store)
 		route.Post("/integrations/google/test-event", googletestevents.Store)

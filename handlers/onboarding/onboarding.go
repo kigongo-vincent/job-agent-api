@@ -5,6 +5,7 @@ package onboarding
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
 	"go.laravel.com/date"
@@ -72,10 +73,56 @@ func StoreCV(r *web.Request) *web.Response {
 		return web.Fail(errFinished)
 	}
 
+	data, err := os.ReadFile(form.File.Path())
+	if err != nil {
+		return web.Fail(err)
+	}
 	path, err := services.From(r).Files.Put(r, fmt.Sprintf("documents/%d", user.ID), form.File)
 	if err != nil {
 		return web.Fail(err)
 	}
+
+	return startFromCV(r, models.Document{FileName: form.File.Name, Mime: form.File.ContentType(), SizeBytes: form.File.Size, Path: path}, data)
+}
+
+type DriveCV struct {
+	FileID string `json:"fileId"`
+}
+
+func (f *DriveCV) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.FileID, rule.Required, rule.Max(200)))
+}
+
+// StoreDriveCV is StoreCV for a file picked in Google Drive.
+func StoreDriveCV(r *web.Request) *web.Response {
+	form, err := r.Validate[DriveCV]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	user := models.CurrentUser(r)
+	if user.OnboardedAt != nil {
+		return web.Fail(errFinished)
+	}
+
+	file, err := actions.DownloadFromDrive(r, user, form.FileID, "cv")
+	if err != nil {
+		return web.Fail(err)
+	}
+	path, err := services.From(r).Files.PutBytes(r, fmt.Sprintf("documents/%d", user.ID), file.Ext, file.Data)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return startFromCV(r, models.Document{
+		FileName: file.Name, Mime: file.Mime, SizeBytes: int64(len(file.Data)), Path: path,
+		DriveFileID: &file.File.ID, DriveLink: &file.File.WebViewLink,
+	}, file.Data)
+}
+
+// startFromCV replaces the user's CV with the stored document and fills their
+// profile from its contents.
+func startFromCV(r *web.Request, document models.Document, data []byte) *web.Response {
+	user := models.CurrentUser(r)
 	if _, err := model.Query[models.Document]().
 		WhereEq("user_id", user.ID).
 		WhereEq("kind", "cv").
@@ -83,16 +130,7 @@ func StoreCV(r *web.Request) *web.Response {
 		Update(r, db.Values{"deleted_at": date.Now(r)}); err != nil {
 		return web.Fail(err)
 	}
-	document := models.Document{
-		UserID:     user.ID,
-		Kind:       "cv",
-		Label:      "CV",
-		FileName:   form.File.Name,
-		Mime:       form.File.ContentType(),
-		SizeBytes:  form.File.Size,
-		Path:       path,
-		AutoAttach: true,
-	}
+	document.UserID, document.Kind, document.Label, document.AutoAttach = user.ID, "cv", "CV", true
 	if err := model.Create(r, &document); err != nil {
 		return web.Fail(err)
 	}
@@ -101,7 +139,7 @@ func StoreCV(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	resume := actions.ReadCV(r, user, form.File, workspace.ResumeOr(user))
+	resume := actions.ReadCV(r, user, document.FileName, data, workspace.ResumeOr(user))
 
 	return save(r, func(w *models.Workspace) {
 		w.Resume = new(db.NewJSON(resume))
@@ -212,6 +250,10 @@ func UpdateAutonomy(r *web.Request) *web.Response {
 		settings.Autonomy = models.Autonomy(autonomy)
 		w.Settings = new(db.NewJSON(settings))
 		w.Advance("autonomy")
+		// Nothing left to ask for when sign-in already granted it all.
+		if models.CurrentUser(r).GoogleGrants.V.All() && w.OnboardingStep == "connect" {
+			w.Advance("connect")
+		}
 	})
 }
 

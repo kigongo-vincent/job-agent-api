@@ -5,11 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"time"
-
-	"go.laravel.com/web"
 
 	"app/models"
 	"app/support/cvparse"
@@ -19,11 +16,11 @@ import (
 // still lands on the profile step, with the fields left for them to fill.
 const cvParseTimeout = 75 * time.Second
 
-// ReadCV turns an uploaded CV into a resume. It never fails the upload: when the
+// ReadCV turns a CV file into a resume. It never fails the upload: when the
 // CV can't be read it returns base, which the user completes by hand.
-func ReadCV(ctx context.Context, user *models.User, file *web.Upload, base models.Resume) models.Resume {
+func ReadCV(ctx context.Context, user *models.User, name string, data []byte, base models.Resume) models.Resume {
 	base.Source = "cv"
-	task := StartActivity(ctx, user.ID, models.ActivityCV, "Reading your CV", "Opening "+file.Name)
+	task := StartActivity(ctx, user.ID, models.ActivityCV, "Reading your CV", "Opening "+name)
 	parser, err := CurrentAIProvider(ctx)
 	if err != nil {
 		if !errors.Is(err, ErrAINotSetUp) {
@@ -33,13 +30,7 @@ func ReadCV(ctx context.Context, user *models.User, file *web.Upload, base model
 		return base
 	}
 
-	data, err := readUpload(file)
-	if err != nil {
-		slog.WarnContext(ctx, "The uploaded CV couldn't be opened.", "error", err)
-		task.Fail("Couldn't open the file")
-		return base
-	}
-	doc, err := cvparse.Read(file.Name, data)
+	doc, err := cvparse.Read(name, data)
 	if err != nil {
 		if !errors.Is(err, cvparse.ErrUnsupported) && !errors.Is(err, cvparse.ErrEmpty) {
 			slog.WarnContext(ctx, "The uploaded CV couldn't be read.", "error", err)
@@ -70,13 +61,4 @@ func ReadCV(ctx context.Context, user *models.User, file *web.Upload, base model
 	resume.FullName = cmp.Or(resume.FullName, base.FullName)
 	resume.Email = cmp.Or(resume.Email, user.Email)
 	return resume
-}
-
-func readUpload(file *web.Upload) ([]byte, error) {
-	f, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(f)
 }

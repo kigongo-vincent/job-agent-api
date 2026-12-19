@@ -4,7 +4,6 @@ package drivedocuments
 
 import (
 	"fmt"
-	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -18,17 +17,6 @@ import (
 	"app/handlers/documents"
 	"app/models"
 	"app/services"
-	"app/support/apierror"
-	"app/support/google"
-)
-
-const maxBytes = 10 * 1024 * 1024
-
-var (
-	errNoDrive     = apierror.New(http.StatusConflict, "grant_missing", "Connect Google Drive in Settings → Connections first.")
-	errUnsupported = apierror.New(http.StatusUnprocessableEntity, "unsupported_file", "Pick a PDF, Word document, image, or Google Doc.")
-	errTooBig      = apierror.New(http.StatusUnprocessableEntity, "file_too_big", "That file is over 10 MB.")
-	allowed        = []string{"pdf", "doc", "docx", "png", "jpg", "jpeg"}
 )
 
 type Import struct {
@@ -51,34 +39,15 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	user := models.CurrentUser(r)
-	if !user.GoogleGrants.V.Drive {
-		return web.Fail(errNoDrive)
-	}
 
 	imported := []models.Document{}
 	for _, id := range form.FileIDs {
-		file, err := google.FindDriveFile(r, user, id)
+		file, err := actions.DownloadFromDrive(r, user, id, form.Kind)
 		if err != nil {
 			return web.Fail(err)
-		}
-		if file.Bytes() > maxBytes {
-			return web.Fail(errTooBig)
-		}
-		data, name, mime, ext, err := google.DownloadDriveFile(r, user, file)
-		if google.IsUnsupportedDrive(err) {
-			return web.Fail(errUnsupported)
-		}
-		if err != nil {
-			return web.Fail(err)
-		}
-		if !slices.Contains(allowed, ext) {
-			return web.Fail(errUnsupported)
-		}
-		if len(data) > maxBytes {
-			return web.Fail(errTooBig)
 		}
 
-		stored, err := services.From(r).Files.PutBytes(r, fmt.Sprintf("documents/%d", user.ID), ext, data)
+		stored, err := services.From(r).Files.PutBytes(r, fmt.Sprintf("documents/%d", user.ID), file.Ext, file.Data)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -90,14 +59,14 @@ func Store(r *web.Request) *web.Response {
 		document := models.Document{
 			UserID:      user.ID,
 			Kind:        form.Kind,
-			Label:       strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name))),
-			FileName:    name,
-			Mime:        mime,
-			SizeBytes:   int64(len(data)),
+			Label:       strings.TrimSpace(strings.TrimSuffix(file.Name, path.Ext(file.Name))),
+			FileName:    file.Name,
+			Mime:        file.Mime,
+			SizeBytes:   int64(len(file.Data)),
 			Path:        stored,
 			AutoAttach:  true,
-			DriveFileID: &file.ID,
-			DriveLink:   &file.WebViewLink,
+			DriveFileID: &file.File.ID,
+			DriveLink:   &file.File.WebViewLink,
 		}
 		if err := model.Create(r, &document); err != nil {
 			return web.Fail(err)
