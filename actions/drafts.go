@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/applyby"
 )
 
 // StartApplication holds a new application as a draft with everything the
@@ -33,7 +34,15 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		draft.Questions = []models.DraftQuestion{}
 	}
 
-	required := posting.Documents.V
+	how := howOf(posting)
+	draft.By, draft.Instructions = how.By, how.Text
+
+	required := slices.Clone(posting.Documents.V)
+	for _, doc := range how.Documents {
+		if !slices.ContainsFunc(required, func(r models.RequiredDocument) bool { return r.Kind == doc.Kind }) {
+			required = append(required, models.RequiredDocument{Kind: doc.Kind, Label: doc.Label, Required: doc.Required})
+		}
+	}
 	if len(required) == 0 {
 		required = []models.RequiredDocument{{Kind: "cv", Label: "CV", Required: true}}
 	}
@@ -45,14 +54,21 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		draft.Documents = append(draft.Documents, models.DraftDocument{ID: fmt.Sprintf("d%d", len(draft.Documents)+1), Kind: "cover_letter", Label: "Cover letter"})
 	}
 
-	activity.Step(fmt.Sprintf("It asks for %s and %s", plural(len(draft.Documents), "document"), plural(len(draft.Questions), "question")))
 	if posting.Channel == "email" {
 		activity.Step("Writing the email to " + deref(posting.ApplyEmail))
-		subject := fmt.Sprintf("Application: %s · %s", posting.Title, user.Name)
-		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV and cover letter are attached, and I'd be glad to talk whenever suits you.\n\nKind regards,\n%s", company.Name, posting.Title, user.Name)
+		resume, err := resumeOf(ctx, user)
+		if err != nil {
+			activity.Fail("Couldn't read your profile")
+			return nil, err
+		}
+		links, absent := linksFor(how, resume)
+		subject := how.SubjectFor(posting.Title, user.Name)
+		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV and cover letter are attached, and I'd be glad to talk whenever suits you.%s\n\nKind regards,\n%s", company.Name, posting.Title, links, user.Name)
+		draft.Questions = append(draft.Questions, askedInEmail(posting, how, absent)...)
 		draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
 	}
 
+	activity.Step(fmt.Sprintf("It asks for %s and %s", plural(len(draft.Documents), "document"), plural(len(draft.Questions), "question")))
 	if len(draft.Questions) > 0 {
 		activity.Step("Looking for answers you've given before")
 	}
@@ -93,6 +109,62 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 	}
 
 	return &application, nil
+}
+
+const (
+	// askPrefix starts the IDs of questions about what one advert asks for.
+	// Their answers never carry over to another application.
+	askPrefix = "ask-"
+	askDone   = "It's in the message"
+	askSend   = "Yes, send it there"
+)
+
+// linksFor writes the profile links the employer wants, and names the ones the
+// user hasn't added.
+func linksFor(how applyby.How, resume models.Resume) (string, []string) {
+	names := map[string]string{"github": "GitHub", "linkedin": "LinkedIn", "portfolio": "Portfolio"}
+	var lines, absent []string
+	for _, want := range how.Links {
+		at := slices.IndexFunc(resume.Links, func(l models.Link) bool {
+			about := strings.ToLower(l.Label + " " + l.URL)
+			return l.URL != "" && (strings.Contains(about, want) || want == "portfolio" && strings.Contains(about, "website"))
+		})
+		if at < 0 {
+			absent = append(absent, names[want])
+			continue
+		}
+		lines = append(lines, names[want]+": "+resume.Links[at].URL)
+	}
+	if len(lines) == 0 {
+		return "", absent
+	}
+
+	return "\n\n" + strings.Join(lines, "\n"), absent
+}
+
+// askedInEmail are the things only the user can settle before the email goes.
+func askedInEmail(posting *models.JobPosting, how applyby.How, absent []string) []models.DraftQuestion {
+	var questions []models.DraftQuestion
+	add := func(label, hint, option string) {
+		questions = append(questions, models.DraftQuestion{
+			ID: fmt.Sprintf("%s%s-%d", askPrefix, posting.ID, len(questions)+1), Label: label, Hint: hint, Kind: "choice", Options: []string{option}, Required: true,
+		})
+	}
+	if how.Unsure {
+		add("Send your application to "+deref(posting.ApplyEmail)+"?", "The advert gives this address but doesn't say applications go there.", askSend)
+	}
+	var extras []string
+	if len(absent) > 0 {
+		extras = append(extras, "Your "+strings.Join(absent, " and ")+" link")
+	}
+	for _, ask := range how.Asks {
+		extras = append(extras, "“"+ask+"”")
+	}
+	if len(extras) > 0 {
+		add("Add what they ask for to your message", strings.Join(extras, "\n"), askDone)
+	}
+
+	return questions
 }
 
 func isCoverLetter(d models.DraftDocument) bool { return d.Kind == "cover_letter" }
@@ -165,7 +237,10 @@ func RefreshDraft(ctx context.Context, user *models.User, application *models.Ap
 	application.Missing = unanswered + len(absent)
 	needs := "Ready to send"
 	if draft.Channel != "email" {
-		needs = "Finish on their site"
+		needs = map[string]string{"hand": "Print and deliver it", "email": "Email it to them"}[draft.By]
+		if needs == "" {
+			needs = "Finish on their site"
+		}
 	}
 	var parts []string
 	if unanswered > 0 {
@@ -178,7 +253,7 @@ func RefreshDraft(ctx context.Context, user *models.User, application *models.Ap
 		needs = strings.Join(parts, " · ")
 	}
 	application.Needs = &needs
-	draft.Reason = draftReason(draft.Channel, unanswered, absent)
+	draft.Reason = draftReason(*draft, unanswered, absent)
 
 	return nil
 }
@@ -243,6 +318,9 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 
 	for i := range draft.Questions {
 		question := &draft.Questions[i]
+		if strings.HasPrefix(question.ID, askPrefix) {
+			continue
+		}
 		for _, application := range earlier {
 			at := slices.IndexFunc(application.Draft.V.Questions, func(q models.DraftQuestion) bool {
 				return q.Answer != "" && (q.ID == question.ID || strings.EqualFold(q.Label, question.Label))
@@ -257,7 +335,7 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 	return nil
 }
 
-func draftReason(channel string, unanswered int, absent []string) string {
+func draftReason(draft models.Draft, unanswered int, absent []string) string {
 	switch {
 	case unanswered > 0 && len(absent) > 0:
 		return fmt.Sprintf("The application asks %s your profile doesn't cover, plus %s you haven't added.", plural(unanswered, "thing"), strings.Join(absent, ", "))
@@ -267,7 +345,13 @@ func draftReason(channel string, unanswered int, absent []string) string {
 		return fmt.Sprintf("The job asks for %s, which you haven't added.", strings.Join(absent, ", "))
 	}
 
-	if channel != "email" {
+	if draft.Channel != "email" && draft.By == "hand" {
+		return "This employer wants applications on paper. Print your documents and follow their instructions."
+	}
+	if draft.Channel != "email" && draft.By == "email" {
+		return "This employer wants an email, but the job board only shows the address on its own page. Open the page to get it, then email your documents."
+	}
+	if draft.Channel != "email" {
 		return "This employer only takes applications on their own site, so Njia can't send it for you. Your documents are ready to use there."
 	}
 

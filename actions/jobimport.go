@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/applyby"
 	"app/support/fit"
 	"app/support/jobfeeds"
 	"app/support/jobpost"
@@ -174,7 +175,7 @@ func saveBatch(ctx context.Context, source string, batch []jobfeeds.Listing) (Sa
 	// date survive an update.
 	if _, err := model.Upsert(ctx, postings, []string{"source", "external_id"},
 		"company_id", "title", "location", "work_mode", "salary", "channel", "apply_email", "apply_url", "deadline", "summary",
-		"responsibilities", "requirements", "benefits", "skills", "facts", "content_hash", "fingerprint"); err != nil {
+		"responsibilities", "requirements", "benefits", "skills", "facts", "how_to_apply", "content_hash", "fingerprint"); err != nil {
 		return saved, err
 	}
 
@@ -200,7 +201,8 @@ func saveBatch(ctx context.Context, source string, batch []jobfeeds.Listing) (Sa
 
 func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting, companyID string) models.JobPosting {
 	text := jobpost.Text(advert.Sections)
-	channel, email := "ats", ApplyEmail(text)
+	how := applyby.Read(advert.Sections)
+	channel, email := "ats", optional(how.Email)
 	if email != nil {
 		channel = "email"
 	}
@@ -225,7 +227,7 @@ func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting,
 		ApplyEmail:       email,
 		ApplyURL:         &l.URL,
 		PostedAt:         posted,
-		Deadline:         l.Deadline,
+		Deadline:         cmp.Or(how.Deadline, l.Deadline),
 		Summary:          advert.Overview(),
 		Responsibilities: db.NewJSON(orEmpty(advert.Responsibilities)),
 		Requirements:     db.NewJSON(orEmpty(advert.Requirements)),
@@ -235,6 +237,7 @@ func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting,
 		Questions:        db.NewJSON([]models.DraftQuestion{}),
 		Documents:        db.NewJSON([]models.RequiredDocument{{Kind: "cv", Label: "CV", Required: true}}),
 		Facts:            &facts,
+		HowToApply:       new(db.NewJSON(how)),
 		ContentHash:      &hash,
 		Fingerprint:      &print,
 	}

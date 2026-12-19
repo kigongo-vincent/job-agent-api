@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/support/applyby"
 	"app/support/fit"
 	"app/support/jobpost"
 )
@@ -54,6 +55,8 @@ type JobPosting struct {
 	Documents        db.JSON[[]RequiredDocument] `json:"-"`
 	// Facts is what the advert asks of applicants, nil until it has been read.
 	Facts *db.JSON[fit.Facts] `json:"-"`
+	// HowToApply is what the advert says about applying, nil until it has been read.
+	HowToApply *db.JSON[applyby.How] `json:"-"`
 	// ContentHash is what the board published when the posting was last saved.
 	ContentHash *string `json:"-"`
 	// Fingerprint is the same for one role posted on several boards.

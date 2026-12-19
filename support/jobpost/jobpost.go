@@ -14,7 +14,7 @@ import (
 
 // Version changes whenever Parse reads adverts differently, so postings saved
 // by an older version are read again on the next crawl.
-const Version = "3"
+const Version = "7"
 
 // maxLength stops a runaway page from being stored whole.
 const maxLength = 40_000
@@ -192,6 +192,13 @@ func (r *reader) walk(n *html.Node, s style) {
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		r.walk(c, s)
+	}
+	// "Email us" linked to an address would lose the address.
+	if to, ok := strings.CutPrefix(attr(n, "href"), "mailto:"); ok && n.DataAtom == atom.A {
+		to, _, _ = strings.Cut(to, "?")
+		if strings.Contains(to, "@") && !strings.Contains(strings.ToLower(r.buf.String()), strings.ToLower(to)) {
+			r.write(" ("+to+")", s)
+		}
 	}
 	if block {
 		r.flush()

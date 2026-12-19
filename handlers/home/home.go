@@ -34,7 +34,8 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	matches := model.Query[models.JobMatch]().WhereEq("user_id", user.ID)
-	discovered, err := matches.WhereNe("state", "skipped").WhereNull("blocker").WhereGe("score", actions.FairMatch).Count(r)
+	discovered, err := matches.WhereNe("state", "skipped").WhereNull("blocker").
+		WhereRaw("job_posting_id in (select id from job_postings where deadline is null or deadline > ?)", date.Now(r)).WhereGe("score", actions.FairMatch).Count(r)
 	if err != nil {
 		return web.Fail(err)
 	}

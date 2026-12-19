@@ -41,7 +41,9 @@ const greatUgandaJobsIT = "https://www.greatugandajobs.com/job-categories/newest
 var (
 	greatUgandaJobsListing = regexp.MustCompile(`class="jobtitle" href="(/job-categories/job-detail/[^"]+)">([^<]*)`)
 	microdataField         = regexp.MustCompile(`itemprop='(\w+)'[^>]*>([^<]*)</div>`)
-	microdataDescription   = regexp.MustCompile(`(?s)itemprop='description'[^>]*>(.*?)<div itemprop='`)
+	// How to apply is shown on the page but left out of its microdata.
+	greatUgandaJobsApply = regexp.MustCompile(`(?s)<strong>Job application procedure</strong>(.*?)<a href=['"]/jobs['"]`)
+	microdataDescription = regexp.MustCompile(`(?s)itemprop='description'[^>]*>(.*?)<div itemprop='`)
 )
 
 // GreatUgandaJobs reads the newest page of IT jobs on greatugandajobs.com,
@@ -63,6 +65,9 @@ func GreatUgandaJobs(ctx context.Context, v *Visit) ([]Listing, error) {
 	return v.open(ctx, links, func(page string, l link) (Listing, bool) {
 		listing, ok := microdataPosting(page, l.url)
 		listing.Source = "Great Uganda Jobs"
+		if m := greatUgandaJobsApply.FindStringSubmatch(page); m != nil {
+			listing.Body += "<h3>Job application procedure</h3>" + m[1]
+		}
 		return listing, ok
 	})
 }

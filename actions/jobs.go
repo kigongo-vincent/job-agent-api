@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/applyby"
 	"app/support/fit"
 	"app/support/jobpost"
 )
@@ -31,11 +32,14 @@ type Job struct {
 	Rationale   string     `json:"rationale"`
 	// Checks is what was compared to reach the score; Blocker is why the job is
 	// out of reach, if it is.
-	Checks   []fit.Check `json:"checks"`
-	Blocker  *string     `json:"blocker"`
-	Flags    []string    `json:"flags"`
-	State    string      `json:"state"`
-	Feedback *string     `json:"feedback"`
+	Checks  []fit.Check `json:"checks"`
+	Blocker *string     `json:"blocker"`
+	// ApplyBy is how the employer wants applications: email, site, hand, or
+	// empty if the advert doesn\'t say.
+	ApplyBy  string   `json:"applyBy"`
+	Flags    []string `json:"flags"`
+	State    string   `json:"state"`
+	Feedback *string  `json:"feedback"`
 }
 
 // JobDetail is the full posting, shown when the user opens a job.
@@ -51,6 +55,8 @@ type JobDetail struct {
 	Requirements     []string       `json:"requirements"`
 	Benefits         []string       `json:"benefits"`
 	Profile          CompanyProfile `json:"profile"`
+	// ApplyText is what the advert says about applying.
+	ApplyText string `json:"applyText"`
 }
 
 type CompanyProfile struct {
@@ -66,6 +72,20 @@ type CompanyProfile struct {
 	Verified     bool    `json:"verified"`
 	ReplyDays    *int    `json:"replyDays"`
 	OpenRoles    int     `json:"openRoles"`
+}
+
+// howOf is how to apply to a posting. Those saved before adverts were read for
+// it, or added by an admin, go by their channel alone.
+func howOf(posting *models.JobPosting) applyby.How {
+	how := applyby.How{}
+	if posting.HowToApply != nil {
+		how = posting.HowToApply.V
+	}
+	if posting.Channel == "email" {
+		how.By = "email"
+	}
+
+	return how
 }
 
 // JobOf builds the user's view of a match. The match must have its posting and company loaded.
@@ -91,6 +111,7 @@ func JobOf(match models.JobMatch) Job {
 		Rationale:   match.Rationale,
 		Checks:      orEmpty(match.Checks.V),
 		Blocker:     match.Blocker,
+		ApplyBy:     howOf(posting).By,
 		Flags:       orEmpty(posting.Flags.V),
 		State:       match.State,
 		Feedback:    match.Feedback,
@@ -125,6 +146,7 @@ func JobDetailOf(ctx context.Context, user *models.User, match models.JobMatch) 
 		Job:              JobOf(match),
 		Sections:         sections,
 		URL:              posting.ApplyURL,
+		ApplyText:        howOf(posting).Text,
 		Summary:          posting.Summary,
 		Responsibilities: orEmpty(posting.Responsibilities.V),
 		Requirements:     orEmpty(posting.Requirements.V),

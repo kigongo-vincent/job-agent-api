@@ -133,7 +133,11 @@ func Update(r *web.Request) *web.Response {
 	}
 	rewritten := posting.Summary != form.Summary || !slices.Equal(posting.Requirements.V, clean(form.Requirements)) ||
 		!slices.Equal(posting.Responsibilities.V, clean(form.Responsibilities)) || !slices.Equal(posting.Benefits.V, clean(form.Benefits))
-	if err := model.Update(r, &posting, form.values()); err != nil {
+	values := form.values()
+	if rewritten || posting.Channel != form.Channel || !samePointed(posting.ApplyEmail, blankNil(form.ApplyEmail)) {
+		values["how_to_apply"] = nil
+	}
+	if err := model.Update(r, &posting, values); err != nil {
 		return web.Fail(err)
 	}
 	// What the admin wrote replaces the advert the crawler saved.
@@ -145,6 +149,8 @@ func Update(r *web.Request) *web.Response {
 
 	return respond(r, posting, 200)
 }
+
+func samePointed(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
 
 func Destroy(r *web.Request) *web.Response {
 	posting, err := model.Query[models.JobPosting]().WhereEq("id", r.PathValue("job")).First(r)

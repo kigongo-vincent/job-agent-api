@@ -53,6 +53,11 @@ type Draft struct {
 	Documents     []DraftDocument `json:"documents"`
 	// ApplyURL is the employer's own page, for jobs that can't be emailed.
 	ApplyURL *string `json:"applyUrl,omitempty"`
+	// By is how the employer wants it: email, site, hand, or empty if unknown.
+	// Email on a draft that isn't an email means their page has the address.
+	By string `json:"by,omitempty"`
+	// Instructions is what the advert says about applying.
+	Instructions string `json:"instructions,omitempty"`
 	// CoverLetter is the letter Njia wrote for this job, if the user asked.
 	CoverLetter *CoverLetter `json:"coverLetter,omitempty"`
 }

@@ -91,6 +91,9 @@ func Index(r *web.Request) *web.Response {
 	listed := map[string]bool{}
 	for _, match := range matches {
 		job := actions.JobOf(match)
+		if job.State == "new" && job.Deadline != nil && job.Deadline.Before(now) {
+			continue
+		}
 		// The same role posted twice shows once, unless the user acted on both.
 		role := strings.ToLower(job.Company + "|" + job.Title)
 		if listed[role] && job.State == "new" {

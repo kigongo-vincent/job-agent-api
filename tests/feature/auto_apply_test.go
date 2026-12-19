@@ -11,7 +11,6 @@ import (
 	"go.laravel.com/queuetest"
 	"go.laravel.com/webtest"
 
-	"app/actions"
 	"app/jobs"
 	"app/models"
 )
@@ -128,21 +127,4 @@ func TestPausingHoldsWhatTheAgentQueued(t *testing.T) {
 	saveAgent(t, client, "autonomous", false)
 	client.Attempt(jobs.AutoApply{UserID: user.ID}).AssertSucceeded()
 	client.AssertDatabaseHas("applications", map[string]any{"id": app.ID, "stage": "submitted"})
-}
-
-func TestApplyEmailIsFoundOnlyWhereApplicationsAreAskedFor(t *testing.T) {
-	for text, want := range map[string]string{
-		"How to apply:\nSend your CV and cover letter to HR@Acme.co.ug before Friday.":   "hr@acme.co.ug",
-		"If you need an accommodation to apply, email accommodations@big.example today.": "",
-		"Acme builds phones. Press contact: press@acme.example":                          "",
-		"To apply, visit our site.": "",
-	} {
-		got := ""
-		if email := actions.ApplyEmail(text); email != nil {
-			got = *email
-		}
-		if got != want {
-			t.Errorf("%q: got %q, want %q", text, got, want)
-		}
-	}
 }

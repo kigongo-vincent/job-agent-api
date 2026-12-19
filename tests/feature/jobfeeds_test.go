@@ -89,7 +89,8 @@ func TestGreatUgandaJobsReadsJobPageMicrodata(t *testing.T) {
 <div itemprop='addressCountry' style='display:none'>Uganda</div>
 <div itemprop='occupationalCategory' style='display:none'>Computer &amp; IT, Science &amp; Engineering</div>
 <div itemprop='description' style='display:none'><p><span>Design and build <strong>web apps</strong>.</span></p></div>
-<div itemprop='skills' style='display:none'>Go</div></div>`
+<div itemprop='skills' style='display:none'>Go</div></div>
+<p><strong>Job application procedure</strong><br /><p>Email your CV to hr@msc.example.</p></p><p><a href='/jobs'>All Jobs</a></p>`
 	httpclienttest.New(client).
 		Respond("www.greatugandajobs.com/job-categories/newest-jobs/*", httpclienttest.Text(`<a class="jobtitle" href="/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052">x</a><a class="jobtitle" href="/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052">y</a>`)).
 		Respond("www.greatugandajobs.com/job-categories/job-detail/*", httpclienttest.Text(page))
@@ -100,7 +101,7 @@ func TestGreatUgandaJobsReadsJobPageMicrodata(t *testing.T) {
 	}
 	job := got[0]
 	if job.Title != "Software Developer" || job.Company != "Microfinance Support Centre Limited" || job.Location != "Kampala" ||
-		job.WorkMode != "onsite" || !strings.Contains(job.Body, "<strong>web apps</strong>") || len(job.Tags) != 2 || job.Tags[0] != "Computer & IT" ||
+		job.WorkMode != "onsite" || !strings.Contains(job.Body, "<strong>web apps</strong>") || !strings.Contains(job.Body, "Email your CV to hr@msc.example") || len(job.Tags) != 2 || job.Tags[0] != "Computer & IT" ||
 		job.URL != "https://www.greatugandajobs.com/job-categories/job-detail/job-SOFTWARE-DEVELOPER-113052" || job.PostedAt.IsZero() {
 		t.Fatalf("great uganda jobs listing=%+v", job)
 	}
