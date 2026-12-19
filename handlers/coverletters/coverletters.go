@@ -62,7 +62,7 @@ func Update(r *web.Request) *web.Response {
 	if application.Draft != nil && application.Draft.V.CoverLetter != nil {
 		tone = application.Draft.V.CoverLetter.Tone
 	}
-	if err := actions.SaveCoverLetter(r, user, &application, form.Text, "edited", tone); err != nil {
+	if err := actions.SaveCoverLetter(r, user, &application, form.Text, "edited", tone, "user"); err != nil {
 		return web.Fail(err)
 	}
 

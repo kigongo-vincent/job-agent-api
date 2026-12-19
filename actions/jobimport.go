@@ -80,6 +80,10 @@ func importListing(ctx context.Context, listing jobfeeds.Listing) (bool, error) 
 	if len(skills) > 8 {
 		skills = skills[:8]
 	}
+	channel, email := "ats", ApplyEmail(listing.Summary)
+	if email != nil {
+		channel = "email"
+	}
 	summary := listing.Summary
 	if runes := []rune(summary); len(runes) > 1200 {
 		summary = string(runes[:1200]) + "…"
@@ -92,7 +96,8 @@ func importListing(ctx context.Context, listing jobfeeds.Listing) (bool, error) 
 		Salary:           optional(listing.Salary),
 		Source:           listing.Source,
 		ExternalID:       &listing.ExternalID,
-		Channel:          "ats",
+		Channel:          channel,
+		ApplyEmail:       email,
 		ApplyURL:         &listing.URL,
 		PostedAt:         listing.PostedAt,
 		Summary:          summary,

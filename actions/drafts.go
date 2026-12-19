@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -25,6 +26,9 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		Questions: slices.Clone(posting.Questions.V),
 		Documents: []models.DraftDocument{},
 	}
+	if draft.Channel != "email" {
+		draft.ApplyURL = posting.ApplyURL
+	}
 	if draft.Questions == nil {
 		draft.Questions = []models.DraftQuestion{}
 	}
@@ -36,12 +40,16 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 	for i, doc := range required {
 		draft.Documents = append(draft.Documents, models.DraftDocument{ID: fmt.Sprintf("d%d", i+1), Kind: doc.Kind, Label: doc.Label, Required: doc.Required})
 	}
+	// Every application carries a cover letter, whether or not the job asks.
+	if !slices.ContainsFunc(draft.Documents, isCoverLetter) {
+		draft.Documents = append(draft.Documents, models.DraftDocument{ID: fmt.Sprintf("d%d", len(draft.Documents)+1), Kind: "cover_letter", Label: "Cover letter"})
+	}
 
 	activity.Step(fmt.Sprintf("It asks for %s and %s", plural(len(draft.Documents), "document"), plural(len(draft.Questions), "question")))
 	if posting.Channel == "email" {
 		activity.Step("Writing the email to " + deref(posting.ApplyEmail))
 		subject := fmt.Sprintf("Application: %s · %s", posting.Title, user.Name)
-		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV is attached, and I'd be glad to talk whenever suits you.\n\nKind regards,\n%s", company.Name, posting.Title, user.Name)
+		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV and cover letter are attached, and I'd be glad to talk whenever suits you.\n\nKind regards,\n%s", company.Name, posting.Title, user.Name)
 		draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
 	}
 
@@ -74,13 +82,41 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		return nil, err
 	}
 	activity.For(application.ID)
+	activity.Step("Adding your cover letter")
+	if err := EnsureCoverLetter(ctx, user, &application); err != nil {
+		slog.WarnContext(ctx, "The formal cover letter wasn't attached.", "application", application.ID, "error", err)
+	}
 	if application.Missing > 0 {
 		activity.Done("Needs you: " + deref(application.Needs))
 	} else {
-		activity.Done("Ready to send")
+		activity.Done(*application.Needs)
 	}
 
 	return &application, nil
+}
+
+func isCoverLetter(d models.DraftDocument) bool { return d.Kind == "cover_letter" }
+
+func hasCoverLetter(draft models.Draft) bool {
+	return slices.ContainsFunc(draft.Documents, func(d models.DraftDocument) bool { return isCoverLetter(d) && d.DocID != nil })
+}
+
+// EnsureCoverLetter gives an application that has no letter the formal
+// template, filled in from the user's profile.
+func EnsureCoverLetter(ctx context.Context, user *models.User, application *models.Application) error {
+	if application.Draft == nil || hasCoverLetter(application.Draft.V) {
+		return nil
+	}
+	resume, err := resumeOf(ctx, user)
+	if err != nil {
+		return err
+	}
+	posting, err := postingOf(ctx, application)
+	if err != nil {
+		return err
+	}
+
+	return SaveCoverLetter(ctx, user, application, templateLetter(resume, application, posting, "formal"), "template", "formal", "system")
 }
 
 // RefreshDraft attaches the user's auto-attach documents to empty slots, then
@@ -128,6 +164,9 @@ func RefreshDraft(ctx context.Context, user *models.User, application *models.Ap
 
 	application.Missing = unanswered + len(absent)
 	needs := "Ready to send"
+	if draft.Channel != "email" {
+		needs = "Finish on their site"
+	}
 	var parts []string
 	if unanswered > 0 {
 		parts = append(parts, plural(unanswered, "question"))
@@ -139,7 +178,7 @@ func RefreshDraft(ctx context.Context, user *models.User, application *models.Ap
 		needs = strings.Join(parts, " · ")
 	}
 	application.Needs = &needs
-	draft.Reason = draftReason(unanswered, absent)
+	draft.Reason = draftReason(draft.Channel, unanswered, absent)
 
 	return nil
 }
@@ -218,7 +257,7 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 	return nil
 }
 
-func draftReason(unanswered int, absent []string) string {
+func draftReason(channel string, unanswered int, absent []string) string {
 	switch {
 	case unanswered > 0 && len(absent) > 0:
 		return fmt.Sprintf("The application asks %s your profile doesn't cover, plus %s you haven't added.", plural(unanswered, "thing"), strings.Join(absent, ", "))
@@ -226,6 +265,10 @@ func draftReason(unanswered int, absent []string) string {
 		return fmt.Sprintf("The application asks %s your profile doesn't cover.", plural(unanswered, "thing"))
 	case len(absent) > 0:
 		return fmt.Sprintf("The job asks for %s, which you haven't added.", strings.Join(absent, ", "))
+	}
+
+	if channel != "email" {
+		return "This employer only takes applications on their own site, so Njia can't send it for you. Your documents are ready to use there."
 	}
 
 	return "Everything's ready. Review it, then send."

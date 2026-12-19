@@ -93,7 +93,7 @@ func WriteCoverLetter(ctx context.Context, user *models.User, application *model
 	}
 
 	activity.Step("Typesetting the PDF")
-	if err := SaveCoverLetter(ctx, user, application, text, source, tone); err != nil {
+	if err := SaveCoverLetter(ctx, user, application, text, source, tone, "user"); err != nil {
 		activity.Fail("Couldn't save the letter")
 		return err
 	}
@@ -103,8 +103,9 @@ func WriteCoverLetter(ctx context.Context, user *models.User, application *model
 }
 
 // SaveCoverLetter typesets text as a PDF, keeps it as a one-off document for
-// this application and attaches it to the draft's cover letter slot.
-func SaveCoverLetter(ctx context.Context, user *models.User, application *models.Application, text, source, tone string) error {
+// this application and attaches it to the draft's cover letter slot. by is who
+// asked for it: user, or system for the letter the agent adds itself.
+func SaveCoverLetter(ctx context.Context, user *models.User, application *models.Application, text, source, tone, by string) error {
 	if application.Draft == nil || application.Stage != "draft" {
 		return ErrNoDraft
 	}
@@ -153,7 +154,7 @@ func SaveCoverLetter(ctx context.Context, user *models.User, application *models
 	draft.Documents[slot].DocID = &document.ID
 	draft.CoverLetter = &models.CoverLetter{Text: letter.Body, Source: source, Tone: tone, DocID: document.ID, FileName: fileName, GeneratedAt: date.Now(ctx)}
 
-	return saveDraft(ctx, user, application, draft)
+	return saveDraft(ctx, user, application, draft, by)
 }
 
 // RemoveCoverLetter detaches the generated letter and bins its PDF.
@@ -176,17 +177,17 @@ func RemoveCoverLetter(ctx context.Context, user *models.User, application *mode
 		return err
 	}
 
-	return saveDraft(ctx, user, application, draft)
+	return saveDraft(ctx, user, application, draft, "user")
 }
 
-func saveDraft(ctx context.Context, user *models.User, application *models.Application, draft models.Draft) error {
+func saveDraft(ctx context.Context, user *models.User, application *models.Application, draft models.Draft, by string) error {
 	changed := *application
-	changed.Draft = new(db.NewJSON(draft))
+	changed.Draft, changed.UpdatedBy = new(db.NewJSON(draft)), by
 	if err := RefreshDraft(ctx, user, &changed); err != nil {
 		return err
 	}
 	if _, err := db.Table("applications").WhereEq("id", application.ID).Update(ctx, db.Values{
-		"draft": *changed.Draft, "missing": changed.Missing, "needs": changed.Needs, "updated_at": date.Now(ctx),
+		"draft": *changed.Draft, "missing": changed.Missing, "needs": changed.Needs, "updated_by": by, "updated_at": date.Now(ctx),
 	}); err != nil {
 		return fmt.Errorf("saving draft %s: %w", application.ID, err)
 	}
@@ -274,7 +275,7 @@ func profileText(r models.Resume) string {
 // templateLetter is the letter written without AI: honest, specific where the
 // profile allows, and short.
 func templateLetter(r models.Resume, application *models.Application, posting *models.JobPosting, tone string) string {
-	name := cmp.Or(r.FullName, "")
+	name := r.FullName
 	greeting, signOff := "Dear Hiring Team,", "Kind regards,"
 	if tone == "formal" {
 		greeting, signOff = "Dear Hiring Manager,", "Yours faithfully,"
@@ -318,8 +319,16 @@ func templateLetter(r models.Resume, application *models.Application, posting *m
 		paras = append(paras, "My CV is attached. I'd be glad to talk.")
 	}
 
+	if tone == "formal" {
+		for i := range paras {
+			paras[i] = expandContractions.Replace(paras[i])
+		}
+	}
+
 	return greeting + "\n\n" + strings.Join(paras, "\n\n") + "\n\n" + signOff + "\n" + name
 }
+
+var expandContractions = strings.NewReplacer("I'm ", "I am ", "I'd ", "I would ", "I've ", "I have ")
 
 func matchingSkills(r models.Resume, posting *models.JobPosting) []string {
 	if posting == nil {

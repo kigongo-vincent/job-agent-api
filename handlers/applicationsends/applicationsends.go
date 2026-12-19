@@ -1,18 +1,11 @@
 package applicationsends
 
 import (
-	"context"
 	"fmt"
 	"net/http"
-	"time"
 
-	"go.laravel.com/date"
-	"go.laravel.com/db"
-	"go.laravel.com/model"
-	"go.laravel.com/queue"
 	"go.laravel.com/web"
 
-	"app/actions"
 	"app/handlers/drafts"
 	"app/jobs"
 	"app/models"
@@ -47,45 +40,7 @@ func Store(r *web.Request) *web.Response {
 		}
 	}
 
-	w, err := actions.WorkspaceOf(r, user)
-	if err != nil {
-		return web.Fail(err)
-	}
-	undo := time.Duration(max(w.SettingsOr().UndoMinutes, 0)) * time.Minute
-
-	detail := "Marked as applied"
-	if byEmail {
-		detail = "Sending from Gmail now"
-		if undo > 0 {
-			detail = "Queued to send from Gmail · move it back to drafts to cancel"
-		}
-	}
-	var sendAt *time.Time
-	if byEmail {
-		at := date.Now(r).Add(undo)
-		sendAt = &at
-	}
-
-	err = db.Transaction(r, func(ctx context.Context) error {
-		if err := model.Update(ctx, &application, db.Values{
-			"stage":        "submitted",
-			"detail":       detail,
-			"missing":      0,
-			"needs":        nil,
-			"updated_by":   "user",
-			"submitted_at": date.Now(r),
-			"send_at":      sendAt,
-		}); err != nil {
-			return err
-		}
-		if !byEmail {
-			return nil
-		}
-		_, err := queue.Delay(undo).Dispatch(ctx, jobs.SendApplication{ApplicationID: application.ID})
-
-		return err
-	})
-	if err != nil {
+	if err := jobs.Submit(r, user, &application, "user"); err != nil {
 		return web.Fail(err)
 	}
 

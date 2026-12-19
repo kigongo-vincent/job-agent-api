@@ -1,0 +1,181 @@
+package actions
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+// IsPaused reports whether the user has stopped all sending for now.
+func IsPaused(ctx context.Context, s models.Settings) bool {
+	return s.Paused && (s.PausedUntil == nil || s.PausedUntil.After(date.Now(ctx)))
+}
+
+// AutoScore is the lowest fit the agent applies to without asking. It's false
+// when the user wants to approve everything themselves.
+func AutoScore(a models.Autonomy) (int, bool) {
+	switch a.Level {
+	case "threshold":
+		return a.Threshold, true
+	case "autonomous":
+		return GoodMatch, true
+	}
+
+	return 0, false
+}
+
+// SendsAlone reports whether the user lets the agent email without asking.
+func SendsAlone(s models.Settings) bool {
+	_, auto := AutoScore(s.Autonomy)
+
+	return auto && s.Autonomy.Channels.Email
+}
+
+// MaySendAlone reports whether a finished application may go out without the
+// user's approval.
+func MaySendAlone(ctx context.Context, user *models.User, s models.Settings, application *models.Application) bool {
+	if !SendsAlone(s) || IsPaused(ctx, s) || !user.GoogleGrants.V.GmailSend || user.GoogleToken == nil {
+		return false
+	}
+	if application.Stage != "draft" || application.Draft == nil || application.Missing > 0 || application.Channel != "email" || isBlocked(s, application.Company) {
+		return false
+	}
+	to := deref(application.Draft.V.To)
+
+	return to != "" && !isFreeMail(to)
+}
+
+func isBlocked(s models.Settings, company string) bool {
+	return slices.ContainsFunc(s.Blocklist, func(b string) bool {
+		b = strings.TrimSpace(b)
+		return b != "" && strings.EqualFold(b, strings.TrimSpace(company))
+	})
+}
+
+// AutoApplyUsers are the people whose agent applies on its own.
+func AutoApplyUsers(ctx context.Context) ([]int64, error) {
+	workspaces, err := model.Query[models.Workspace]().
+		WhereRaw("settings->'autonomy'->>'level' in ('threshold', 'autonomous')").
+		WhereRaw("user_id in (select id from users where onboarded_at is not null and suspended_at is null and role <> 'admin')").
+		Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading users to apply for: %w", err)
+	}
+	var ids []int64
+	for _, w := range workspaces {
+		if !IsPaused(ctx, w.SettingsOr()) {
+			ids = append(ids, w.UserID)
+		}
+	}
+
+	return ids, nil
+}
+
+// SendAllowance is how many more applications may go out today, within the
+// daily and weekly caps.
+func SendAllowance(ctx context.Context, userID int64, s models.Settings) (int, error) {
+	return allowance(ctx, userID, s, "submitted_at >= ?")
+}
+
+// PrepareAllowance is how many more applications the agent may start today. It
+// counts drafts too, so failed sends can't pile up.
+func PrepareAllowance(ctx context.Context, userID int64, s models.Settings) (int, error) {
+	return allowance(ctx, userID, s, "coalesce(submitted_at, created_at) >= ?")
+}
+
+func allowance(ctx context.Context, userID int64, s models.Settings, since string) (int, error) {
+	now := date.Now(ctx)
+	left := s.Autonomy.DailyCap
+	for _, limit := range []struct {
+		cap    int
+		window time.Duration
+	}{{s.Autonomy.DailyCap, 24 * time.Hour}, {s.WeeklyCap, 7 * 24 * time.Hour}} {
+		used, err := model.Query[models.Application]().
+			WhereEq("user_id", userID).
+			WhereNe("channel", "manual").
+			WhereRaw(since, now.Add(-limit.window)).
+			Count(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("counting applications: %w", err)
+		}
+		left = min(left, limit.cap-int(used))
+	}
+
+	return max(left, 0), nil
+}
+
+// JobsToApplyTo are the best new matches the agent may apply to on its own:
+// a good enough fit, no scam signs, still open, not blocked or applied to.
+func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, limit int) ([]models.JobMatch, error) {
+	score, auto := AutoScore(s.Autonomy)
+	if !auto || limit <= 0 {
+		return nil, nil
+	}
+	var channels []string
+	if s.Autonomy.Channels.Email && user.GoogleGrants.V.GmailSend && user.GoogleToken != nil {
+		channels = append(channels, "email")
+	}
+	if s.Autonomy.Channels.Forms {
+		channels = append(channels, "form", "ats")
+	}
+	if len(channels) == 0 {
+		return nil, nil
+	}
+
+	matches, err := model.Query[models.JobMatch]().
+		With("job_posting.company").
+		WhereEq("user_id", user.ID).
+		WhereIn("state", []string{"new", "saved"}).
+		WhereGe("score", score).
+		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
+		WhereRaw("job_posting_id not in (select job_posting_id from applications where user_id = ? and job_posting_id is not null)", user.ID).
+		OrderByDesc("score").
+		Limit(200).
+		Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading jobs to apply to: %w", err)
+	}
+	matches = slices.DeleteFunc(matches, func(m models.JobMatch) bool {
+		return !slices.Contains(channels, applicationChannel(m.JobPosting.Channel)) || isBlocked(s, m.JobPosting.Company.Name)
+	})
+
+	return matches[:min(limit, len(matches))], nil
+}
+
+// ReadyDrafts are finished applications the agent prepared that nobody has
+// touched since. One the user edited, or pulled back, waits for them.
+func ReadyDrafts(ctx context.Context, userID int64) ([]models.Application, error) {
+	return model.Query[models.Application]().
+		WhereEq("user_id", userID).
+		WhereEq("stage", "draft").
+		WhereEq("channel", "email").
+		WhereEq("missing", 0).
+		WhereEq("updated_by", "system").
+		WhereNull("detail").
+		WhereNotNull("draft").
+		Oldest("created_at").
+		Get(ctx)
+}
+
+// MayApplyStill checks a waiting draft against today's settings and its job:
+// the fit, the deadline and scam signs may have changed since it was prepared.
+func MayApplyStill(ctx context.Context, user *models.User, s models.Settings, application *models.Application) (bool, error) {
+	if !MaySendAlone(ctx, user, s, application) || application.JobPostingID == nil {
+		return false, nil
+	}
+	score, _ := AutoScore(s.Autonomy)
+
+	return model.Query[models.JobMatch]().
+		WhereEq("user_id", user.ID).
+		WhereEq("job_posting_id", *application.JobPostingID).
+		WhereGe("score", score).
+		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
+		Exists(ctx)
+}

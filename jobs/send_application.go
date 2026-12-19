@@ -49,6 +49,17 @@ func (j SendApplication) Handle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if application.UpdatedBy == "system" {
+		w, err := actions.WorkspaceOf(ctx, &user)
+		if err != nil {
+			return err
+		}
+		// Paused or switched to review since it was queued: hold it. The agent
+		// picks it up again if the user lets it send.
+		if s := w.SettingsOr(); actions.IsPaused(ctx, s) || !actions.SendsAlone(s) {
+			return model.Update(ctx, &application, db.Values{"stage": "draft", "detail": nil, "needs": "Ready to send", "submitted_at": nil, "send_at": nil})
+		}
+	}
 	task := actions.StartActivity(ctx, user.ID, models.ActivitySend, "Sending your application to "+application.Company, "Getting your documents ready").For(application.ID)
 	attachments, err := attachmentsFor(ctx, user, draft)
 	if err != nil {

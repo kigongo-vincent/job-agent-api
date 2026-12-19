@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/jobs"
 	"app/models"
 	"app/support/apierror"
 )
@@ -36,7 +37,11 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if !existing {
-		if _, err := actions.StartApplication(r, user, match); err != nil {
+		application, err := actions.StartApplication(r, user, match)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if err := jobs.SubmitIfAllowed(r, user, application, match.Score); err != nil {
 			return web.Fail(err)
 		}
 	}

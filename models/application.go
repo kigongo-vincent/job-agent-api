@@ -51,6 +51,8 @@ type Draft struct {
 	Message       *string         `json:"message"`
 	Questions     []DraftQuestion `json:"questions"`
 	Documents     []DraftDocument `json:"documents"`
+	// ApplyURL is the employer's own page, for jobs that can't be emailed.
+	ApplyURL *string `json:"applyUrl,omitempty"`
 	// CoverLetter is the letter Njia wrote for this job, if the user asked.
 	CoverLetter *CoverLetter `json:"coverLetter,omitempty"`
 }

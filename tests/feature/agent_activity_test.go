@@ -26,7 +26,7 @@ func TestTheAgentRecordsEachStepOfItsWork(t *testing.T) {
 		AssertJSONPath("0.status", "done").
 		AssertJSONPath("0.applicationId", app.ID).
 		AssertJSONPath("0.title", "Sending your application to Nile Health Systems").
-		AssertJSONPath("0.steps.1.text", "Sending from your Gmail to jobs@nilehealth.example with 1 attachment").
+		AssertJSONPath("0.steps.1.text", "Sending from your Gmail to jobs@nilehealth.example with 2 attachments").
 		AssertJSONPath("0.steps.2.text", "Delivered to jobs@nilehealth.example").
 		AssertJSONPath("1.kind", "draft").
 		AssertJSONPath("1.status", "done").
