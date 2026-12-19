@@ -48,6 +48,22 @@ func (*FetchJobs) Run(ctx context.Context, c *console.Console) error {
 	return nil
 }
 
+// RescoreJobs scores every recent job again for everyone.
+type RescoreJobs struct{}
+
+func (*RescoreJobs) Name() string        { return "jobs:rescore" }
+func (*RescoreJobs) Description() string { return "Score all recent jobs again for every user" }
+
+func (*RescoreJobs) Run(ctx context.Context, c *console.Console) error {
+	n, err := actions.RescoreEveryone(ctx)
+	if err != nil {
+		return err
+	}
+	c.Line(fmt.Sprintf("%d jobs scored.", n))
+
+	return nil
+}
+
 // SyncInbox reads employer replies in Gmail and moves applications along.
 type SyncInbox struct{}
 

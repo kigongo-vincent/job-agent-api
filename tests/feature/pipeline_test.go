@@ -60,5 +60,5 @@ func TestHomeSummarisesTheAgentAndWhatNeedsTheUser(t *testing.T) {
 		AssertJSONPath("firstName", "Amina").
 		AssertJSONPath("agent.status", "running").
 		AssertJSONPath("nextSteps.0.done", true).
-		AssertJSONPathWhere("counts.discovered", func(n float64) bool { return n >= 8 })
+		AssertJSONPathWhere("counts.discovered", func(n float64) bool { return n == 3 })
 }

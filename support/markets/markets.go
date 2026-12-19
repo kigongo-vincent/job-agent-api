@@ -5,6 +5,7 @@ package markets
 import (
 	"regexp"
 	"slices"
+	"strconv"
 )
 
 type Country struct {
@@ -15,6 +16,19 @@ type Country struct {
 	Timezone string `json:"timezone"`
 	Sources  int    `json:"sources"`
 	Capital  string `json:"-"`
+}
+
+var utcOffset = regexp.MustCompile(`UTC([+-]\d+)`)
+
+// UTC is how many hours the country is ahead of UTC.
+func (c Country) UTC() int {
+	m := utcOffset.FindStringSubmatch(c.Timezone)
+	if m == nil {
+		return map[string]int{"CA": -5}[c.Code]
+	}
+	hours, _ := strconv.Atoi(m[1])
+
+	return hours
 }
 
 var Countries = []Country{

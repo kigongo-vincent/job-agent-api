@@ -15,6 +15,7 @@ import (
 
 	"app/actions"
 	"app/models"
+	"app/support/fit"
 )
 
 type Filters struct {
@@ -88,7 +89,15 @@ func (f *Posting) values() db.Values {
 		"apply_email": blankNil(f.ApplyEmail), "apply_url": blankNil(f.ApplyURL), "deadline": f.Deadline, "summary": f.Summary,
 		"skills": db.NewJSON(clean(f.Skills)), "requirements": db.NewJSON(clean(f.Requirements)),
 		"responsibilities": db.NewJSON(clean(f.Responsibilities)), "benefits": db.NewJSON(clean(f.Benefits)),
+		"facts": f.facts(),
 	}
+}
+
+// facts come from what the admin typed, which is also what the job page shows.
+func (f *Posting) facts() *db.JSON[fit.Facts] {
+	facts := db.NewJSON(fit.FromSkills(f.Title, clean(f.Skills), clean(f.Requirements)))
+
+	return &facts
 }
 
 func Store(r *web.Request) *web.Response {
@@ -102,7 +111,7 @@ func Store(r *web.Request) *web.Response {
 		ApplyEmail: blankNil(form.ApplyEmail), ApplyURL: blankNil(form.ApplyURL),
 		PostedAt: date.Now(r), Deadline: form.Deadline, Summary: form.Summary,
 		Skills: db.NewJSON(clean(form.Skills)), Requirements: db.NewJSON(clean(form.Requirements)),
-		Responsibilities: db.NewJSON(clean(form.Responsibilities)), Benefits: db.NewJSON(clean(form.Benefits)),
+		Responsibilities: db.NewJSON(clean(form.Responsibilities)), Benefits: db.NewJSON(clean(form.Benefits)), Facts: form.facts(),
 		Flags: db.NewJSON([]string{}), Questions: db.NewJSON([]models.DraftQuestion{}),
 		Documents: db.NewJSON([]models.RequiredDocument{{Kind: "cv", Label: "CV", Required: true}}),
 	}

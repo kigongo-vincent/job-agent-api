@@ -12,11 +12,12 @@ import (
 
 type jobsPage struct {
 	Items []struct {
-		ID    string   `json:"id"`
-		Title string   `json:"title"`
-		Score int      `json:"score"`
-		Flags []string `json:"flags"`
-		State string   `json:"state"`
+		ID      string   `json:"id"`
+		Title   string   `json:"title"`
+		Score   int      `json:"score"`
+		Flags   []string `json:"flags"`
+		State   string   `json:"state"`
+		Blocker *string  `json:"blocker"`
 	} `json:"items"`
 	Counts     map[string]int `json:"counts"`
 	NextCursor *string        `json:"nextCursor"`

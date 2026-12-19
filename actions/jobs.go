@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/fit"
 	"app/support/jobpost"
 )
 
@@ -28,9 +29,13 @@ type Job struct {
 	Matched     []string   `json:"matched"`
 	Missing     []string   `json:"missing"`
 	Rationale   string     `json:"rationale"`
-	Flags       []string   `json:"flags"`
-	State       string     `json:"state"`
-	Feedback    *string    `json:"feedback"`
+	// Checks is what was compared to reach the score; Blocker is why the job is
+	// out of reach, if it is.
+	Checks   []fit.Check `json:"checks"`
+	Blocker  *string     `json:"blocker"`
+	Flags    []string    `json:"flags"`
+	State    string      `json:"state"`
+	Feedback *string     `json:"feedback"`
 }
 
 // JobDetail is the full posting, shown when the user opens a job.
@@ -84,6 +89,8 @@ func JobOf(match models.JobMatch) Job {
 		Matched:     orEmpty(match.Matched.V),
 		Missing:     orEmpty(match.Missing.V),
 		Rationale:   match.Rationale,
+		Checks:      orEmpty(match.Checks.V),
+		Blocker:     match.Blocker,
 		Flags:       orEmpty(posting.Flags.V),
 		State:       match.State,
 		Feedback:    match.Feedback,

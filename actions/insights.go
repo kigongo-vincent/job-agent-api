@@ -171,7 +171,7 @@ func InsightsFor(ctx context.Context, user *models.User, w *models.Workspace, pe
 		Timing:     timing(current),
 		ReplyTimes: replyTimes(current),
 		Salaries:   salaries(matches, w.SearchOr()),
-		SkillGaps:  skillGaps(matches),
+		SkillGaps:  skillGaps(slices.DeleteFunc(slices.Clone(matches), func(m models.JobMatch) bool { return m.Blocker != nil })),
 	}
 	insights.Tips = tips(insights, now_)
 

@@ -14,7 +14,7 @@ import (
 
 // Version changes whenever Parse reads adverts differently, so postings saved
 // by an older version are read again on the next crawl.
-const Version = "1"
+const Version = "3"
 
 // maxLength stops a runaway page from being stored whole.
 const maxLength = 40_000
@@ -37,6 +37,10 @@ type Posting struct {
 	Responsibilities []string
 	Requirements     []string
 	Benefits         []string
+	// Needs and Extras are every line, bulleted or not, under the headings that
+	// say what's required and what's only nice to have.
+	Needs  []string
+	Extras []string
 }
 
 // Parse reads an advert from HTML or plain text.
@@ -294,6 +298,7 @@ const (
 	duties
 	needs
 	perks
+	extras
 )
 
 var (
@@ -303,7 +308,7 @@ var (
 		kind  kind
 		title *regexp.Regexp
 	}{
-		{other, regexp.MustCompile(`(?i)nice to have|\bbonus( points)?\b|preferred|desired|desirable|plus(es)?$`)},
+		{extras, regexp.MustCompile(`(?i)nice to have|\bbonus( points)?\b|preferred|desired|desirable|plus(es)?$`)},
 		{perks, regexp.MustCompile(`(?i)benefit|perks|what (we|you'll|you will|you) (offer|get|can expect)|we offer|why (join|work|you'll love)|compensation|beneficios|wir bieten`)},
 		{needs, regexp.MustCompile(`(?i)require|qualif|what (you|you'll|you will) (bring|need|have)|who (you are|we're looking for)|(we're|are|we are) looking for|must.?have|skills|experience|about you|ideal candidate|eligib|competenc|requisit|habilidades|profil`)},
 		{duties, regexp.MustCompile(`(?i)responsib|what (you'll|you will) (do|be doing|work on)|you will:?$|dut(y|ies)|day.to.day|tasks|your (role|impact)|responsabilidades|aufgaben`)},
@@ -353,6 +358,12 @@ func assemble(lines []line) Posting {
 				current, level, held = other, l.level, false
 			}
 			continue
+		}
+		switch current {
+		case needs:
+			p.Needs = append(p.Needs, l.text)
+		case extras:
+			p.Extras = append(p.Extras, l.text)
 		}
 		last := len(section.Blocks) - 1
 		switch {

@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/fit"
 	"app/support/jobfeeds"
 	"app/support/jobpost"
 	"app/support/skills"
@@ -173,7 +174,7 @@ func saveBatch(ctx context.Context, source string, batch []jobfeeds.Listing) (Sa
 	// date survive an update.
 	if _, err := model.Upsert(ctx, postings, []string{"source", "external_id"},
 		"company_id", "title", "location", "work_mode", "salary", "channel", "apply_email", "apply_url", "deadline", "summary",
-		"responsibilities", "requirements", "benefits", "skills", "content_hash", "fingerprint"); err != nil {
+		"responsibilities", "requirements", "benefits", "skills", "facts", "content_hash", "fingerprint"); err != nil {
 		return saved, err
 	}
 
@@ -208,7 +209,8 @@ func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting,
 		posted = date.Now(ctx)
 	}
 	// The requirements say most about what the job needs, then the title and tags.
-	found := skills.Find(12, strings.Join(advert.Requirements, "\n"), l.Title, strings.Join(l.Tags, ", "), text)
+	found := skills.Find(12, strings.Join(advert.Needs, "\n"), l.Title, strings.Join(l.Tags, ", "), text)
+	facts := db.NewJSON(fit.Read(l.Title, advert.Needs, advert.Extras, text))
 	hash, print := contentHash(l), fingerprint(l)
 
 	return models.JobPosting{
@@ -232,6 +234,7 @@ func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting,
 		Flags:            db.NewJSON([]string{}),
 		Questions:        db.NewJSON([]models.DraftQuestion{}),
 		Documents:        db.NewJSON([]models.RequiredDocument{{Kind: "cv", Label: "CV", Required: true}}),
+		Facts:            &facts,
 		ContentHash:      &hash,
 		Fingerprint:      &print,
 	}

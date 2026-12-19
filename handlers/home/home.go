@@ -34,7 +34,7 @@ func Show(r *web.Request) *web.Response {
 	}
 
 	matches := model.Query[models.JobMatch]().WhereEq("user_id", user.ID)
-	discovered, err := matches.WhereNe("state", "skipped").Count(r)
+	discovered, err := matches.WhereNe("state", "skipped").WhereNull("blocker").WhereGe("score", actions.FairMatch).Count(r)
 	if err != nil {
 		return web.Fail(err)
 	}

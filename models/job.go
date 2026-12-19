@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"app/support/fit"
 	"app/support/jobpost"
 )
 
@@ -51,6 +52,8 @@ type JobPosting struct {
 	Flags            db.JSON[[]string]           `json:"flags"`
 	Questions        db.JSON[[]DraftQuestion]    `json:"-"`
 	Documents        db.JSON[[]RequiredDocument] `json:"-"`
+	// Facts is what the advert asks of applicants, nil until it has been read.
+	Facts *db.JSON[fit.Facts] `json:"-"`
 	// ContentHash is what the board published when the posting was last saved.
 	ContentHash *string `json:"-"`
 	// Fingerprint is the same for one role posted on several boards.
@@ -88,10 +91,14 @@ type JobMatch struct {
 	Matched      db.JSON[[]string] `json:"matched"`
 	Missing      db.JSON[[]string] `json:"missing"`
 	Rationale    string            `json:"rationale"`
-	State        string            `json:"state" db:",default"`
-	Feedback     *string           `json:"feedback"`
-	CreatedAt    time.Time         `json:"created_at"`
-	UpdatedAt    time.Time         `json:"updated_at"`
+	// Checks is everything that was compared to reach the score.
+	Checks db.JSON[[]fit.Check] `json:"checks"`
+	// Blocker is why the user can't get the job or said they don't want it.
+	Blocker   *string   `json:"blocker"`
+	State     string    `json:"state" db:",default"`
+	Feedback  *string   `json:"feedback"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 
 	JobPosting *JobPosting `json:"job_posting,omitzero" model:"belongs_to"`
 }

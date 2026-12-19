@@ -3,7 +3,6 @@ package actions
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/fit"
 	"app/support/markets"
 	"app/support/skills"
 )
@@ -38,23 +38,24 @@ func MatchJobs(ctx context.Context, user *models.User, w *models.Workspace) (int
 // scorePostings stores how well each posting fits the user, in bulk, and
 // returns how many are good matches.
 func scorePostings(ctx context.Context, user *models.User, w *models.Workspace, postings []models.JobPosting) (int, error) {
-	profile := newFitProfile(w.ResumeOr(user), w.MarketOr(), w.SearchOr())
+	person := personOf(ctx, w.ResumeOr(user), w.MarketOr(), w.SearchOr())
 	good := 0
 	matches := make([]models.JobMatch, len(postings))
 	for i, posting := range postings {
-		fit := profile.score(posting)
-		if fit.Score >= GoodMatch {
+		result := fit.Compare(comparable(posting), person)
+		if result.Score >= GoodMatch {
 			good++
 		}
 		matches[i] = models.JobMatch{
-			UserID: user.ID, JobPostingID: posting.ID, Score: fit.Score,
-			Matched: db.NewJSON(fit.Matched), Missing: db.NewJSON(fit.Missing), Rationale: fit.Rationale,
+			UserID: user.ID, JobPostingID: posting.ID, Score: result.Score,
+			Matched: db.NewJSON(result.Matched), Missing: db.NewJSON(result.Missing), Rationale: result.Summary,
+			Checks: db.NewJSON(orEmpty(result.Checks)), Blocker: optional(result.Blocker),
 		}
 	}
 	// One order for every writer, so two crawls never wait on each other's rows.
 	slices.SortFunc(matches, func(a, b models.JobMatch) int { return strings.Compare(a.JobPostingID, b.JobPostingID) })
 	for batch := range slices.Chunk(matches, 500) {
-		if _, err := model.Upsert(ctx, batch, []string{"user_id", "job_posting_id"}, "score", "matched", "missing", "rationale"); err != nil {
+		if _, err := model.Upsert(ctx, batch, []string{"user_id", "job_posting_id"}, "score", "matched", "missing", "rationale", "checks", "blocker"); err != nil {
 			return good, fmt.Errorf("storing matches: %w", err)
 		}
 	}
@@ -62,131 +63,113 @@ func scorePostings(ctx context.Context, user *models.User, w *models.Workspace, 
 	return good, nil
 }
 
-type fit struct {
-	Score     int
-	Matched   []string
-	Missing   []string
-	Rationale string
-}
-
-type fitProfile struct {
-	skills  []string
-	titles  []string
-	modes   []string
-	market  models.Market
-	country string
-}
-
-func newFitProfile(resume models.Resume, market models.Market, search models.Search) fitProfile {
-	p := fitProfile{market: market, modes: search.WorkModes}
-	for _, skill := range resume.Skills {
-		p.skills = append(p.skills, skillKey(skill.Name))
+// personOf is the user as a job sees them.
+func personOf(ctx context.Context, resume models.Resume, market models.Market, search models.Search) fit.Person {
+	p := fit.Person{
+		Titles: search.Titles, Levels: search.Seniority, WorkModes: search.WorkModes,
+		City: market.City, CountryCode: market.CountryCode, IncludeRemote: market.IncludeRemote, Relocate: market.RelocationCountries,
+		Currency: search.SalaryCurrency, Years: relevantYears(resume, search.Titles, date.Now(ctx)),
 	}
-	for _, title := range append(slices.Clone(search.Titles), resume.Headline) {
-		if title = strings.ToLower(strings.TrimSpace(title)); title != "" {
-			p.titles = append(p.titles, title)
-		}
+	if len(p.Titles) == 0 && resume.Headline != "" {
+		p.Titles = []string{resume.Headline}
+	}
+	if search.SalaryFloor != nil {
+		p.LowestPay = float64(*search.SalaryFloor)
 	}
 	if country, ok := markets.Find(market.CountryCode); ok {
-		p.country = strings.ToLower(country.Name)
+		p.Country, p.UTC = country.Name, country.UTC()
 	}
+
+	names := make([]string, len(resume.Skills))
+	for i, s := range resume.Skills {
+		names[i] = s.Name
+	}
+	history := []string{resume.Headline, resume.Summary}
+	for _, job := range resume.Experience {
+		history = append(history, job.Title, strings.Join(job.Highlights, "\n"))
+	}
+	p.Skills = fit.SkillsOf(names, history...)
 
 	return p
 }
 
-// skillKey is the same for every spelling of a skill.
-func skillKey(name string) string { return strings.ToLower(skills.Canonical(name)) }
-
-// score weighs skills most, then the title, then where and how the work happens.
-func (p fitProfile) score(posting models.JobPosting) fit {
-	result := fit{Matched: []string{}, Missing: []string{}}
-	for _, skill := range posting.Skills.V {
-		if slices.Contains(p.skills, skillKey(skill)) {
-			result.Matched = append(result.Matched, skill)
-		} else {
-			result.Missing = append(result.Missing, skill)
+// relevantYears adds up the time spent in jobs like the ones wanted, counting
+// overlapping jobs once. Without dated jobs it's the most years given for any
+// skill, and -1 if there's nothing to go on.
+func relevantYears(resume models.Resume, wanted []string, now time.Time) float64 {
+	type span struct{ from, to time.Time }
+	var spans []span
+	dated := false
+	for _, job := range resume.Experience {
+		from, ok := monthOf(job.Start)
+		if !ok {
+			continue
 		}
-	}
-
-	skillShare := 0.5
-	if total := len(posting.Skills.V); total > 0 {
-		skillShare = float64(len(result.Matched)) / float64(total)
-	}
-	titleFit := p.titleFit(posting.Title)
-	modeFit := len(p.modes) == 0 || slices.Contains(p.modes, posting.WorkMode)
-	placeFit := p.placeFit(posting)
-
-	score := 45*skillShare + 30*titleFit + 10*boolScore(modeFit) + 15*boolScore(placeFit)
-	result.Score = int(math.Round(math.Min(100, score)))
-
-	var reasons []string
-	if len(posting.Skills.V) > 0 {
-		reasons = append(reasons, fmt.Sprintf("You have %d of the %d skills it asks for", len(result.Matched), len(posting.Skills.V)))
-	}
-	if titleFit >= 1 {
-		reasons = append(reasons, "the title is one you're looking for")
-	} else if titleFit > 0 {
-		reasons = append(reasons, "the title is close to what you're looking for")
-	}
-	if !modeFit {
-		reasons = append(reasons, "but it's "+posting.WorkMode+", which you didn't pick")
-	} else if !placeFit {
-		reasons = append(reasons, "but it's outside where you're searching")
-	}
-	result.Rationale = sentence(reasons)
-
-	return result
-}
-
-func (p fitProfile) titleFit(title string) float64 {
-	title = strings.ToLower(title)
-	best := 0.0
-	for _, wanted := range p.titles {
-		if strings.Contains(title, wanted) || strings.Contains(wanted, title) {
-			return 1
-		}
-		words := strings.Fields(wanted)
-		shared := 0
-		for _, word := range words {
-			if len(word) > 2 && strings.Contains(title, word) {
-				shared++
+		dated = true
+		to := now
+		if job.End != nil {
+			if end, ok := monthOf(*job.End); ok {
+				to = end.AddDate(0, 1, 0)
 			}
 		}
-		if len(words) > 0 {
-			best = math.Max(best, float64(shared)/float64(len(words)))
+		if to.After(from) && slices.ContainsFunc(append(slices.Clone(wanted), resume.Headline), func(w string) bool { return fit.SameRole(job.Title, w) >= .35 }) {
+			spans = append(spans, span{from, to})
+		}
+	}
+	if !dated {
+		most := -1.0
+		for _, s := range resume.Skills {
+			if s.Years != nil {
+				most = max(most, float64(*s.Years))
+			}
+		}
+		return most
+	}
+
+	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
+	var total time.Duration
+	var until time.Time
+	for _, s := range spans {
+		if s.from.Before(until) {
+			s.from = until
+		}
+		if s.to.After(s.from) {
+			total += s.to.Sub(s.from)
+			until = s.to
 		}
 	}
 
-	return best
+	return total.Hours() / 24 / 365
 }
 
-func (p fitProfile) placeFit(posting models.JobPosting) bool {
-	if posting.WorkMode == "remote" {
-		return p.market.IncludeRemote
-	}
-	location := strings.ToLower(posting.Location)
-	city := strings.ToLower(p.market.City)
-
-	return (city != "" && strings.Contains(location, city)) || (p.country != "" && strings.Contains(location, p.country))
-}
-
-func boolScore(ok bool) float64 {
-	if ok {
-		return 1
+func monthOf(s string) (time.Time, bool) {
+	for _, layout := range []string{time.DateOnly, "2006-01", "2006"} {
+		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil {
+			return t, true
+		}
 	}
 
-	return 0
+	return time.Time{}, false
 }
 
-func sentence(parts []string) string {
-	if len(parts) == 0 {
-		return ""
+// comparable is the posting as the matcher reads it. Postings saved before
+// their facts were kept are read from what there is.
+func comparable(posting models.JobPosting) fit.Job {
+	job := fit.Job{Title: posting.Title, Location: posting.Location, WorkMode: posting.WorkMode, Salary: deref(posting.Salary)}
+	switch {
+	case posting.Facts != nil:
+		job.Facts = posting.Facts.V
+	case posting.ExternalID == nil:
+		job.Facts = fit.FromSkills(posting.Title, posting.Skills.V, posting.Requirements.V)
+	default:
+		job.Facts = fit.Read(posting.Title, posting.Requirements.V, nil, posting.Summary)
 	}
-	joined := strings.Join(parts, ", ")
-	joined = strings.ReplaceAll(joined, ", but", " but")
 
-	return strings.ToUpper(joined[:1]) + joined[1:] + "."
+	return job
 }
+
+// skillKey is the same for every spelling of a skill.
+func skillKey(name string) string { return strings.ToLower(skills.Canonical(name)) }
 
 // MatchPosting scores one posting for every onboarded user, so a job added by
 // hand shows up in their lists without waiting for them to edit their profile.
@@ -228,6 +211,9 @@ func matchEveryone(ctx context.Context, postings []models.JobPosting, then func(
 // GoodMatch is the score from which a new job is worth telling the user about.
 const GoodMatch = 60
 
+// FairMatch is the score from which a job is worth looking at.
+const FairMatch = 55
+
 // MatchNewJobs scores what a crawl saved, and tells each user how many of the
 // new jobs fit them.
 func MatchNewJobs(ctx context.Context, source string, saved Saved) error {
@@ -248,4 +234,15 @@ func MatchNewJobs(ctx context.Context, source string, saved Saved) error {
 func goodMatches(ctx context.Context, userID int64) (int, error) {
 	n, err := model.Query[models.JobMatch]().WhereEq("user_id", userID).WhereGe("score", GoodMatch).Count(ctx)
 	return int(n), err
+}
+
+// RescoreEveryone scores all recent jobs again for every user, for when the way
+// of scoring has changed.
+func RescoreEveryone(ctx context.Context) (int, error) {
+	postings, err := model.Query[models.JobPosting]().WhereGe("posted_at", date.Now(ctx).Add(-MatchWindow)).Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("loading postings to match: %w", err)
+	}
+
+	return len(postings), matchEveryone(ctx, postings, nil)
 }

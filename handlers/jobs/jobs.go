@@ -71,6 +71,7 @@ func Index(r *web.Request) *web.Response {
 	matches, err := model.Query[models.JobMatch]().
 		With("job_posting.company").
 		WhereEq("user_id", user.ID).
+		OrderByRaw("blocker is not null").
 		OrderByDesc("score").
 		OrderBy("id").
 		Get(r)
@@ -87,9 +88,16 @@ func Index(r *web.Request) *web.Response {
 
 	now := date.Now(r)
 	visible := []actions.Job{}
+	listed := map[string]bool{}
 	for _, match := range matches {
 		job := actions.JobOf(match)
+		// The same role posted twice shows once, unless the user acted on both.
+		role := strings.ToLower(job.Company + "|" + job.Title)
+		if listed[role] && job.State == "new" {
+			continue
+		}
 		if !slices.Contains(blocked, strings.ToLower(job.Company)) && filters.keeps(job, now) {
+			listed[role] = true
 			visible = append(visible, job)
 		}
 	}
@@ -99,17 +107,17 @@ func Index(r *web.Request) *web.Response {
 		counts[tab] = len(slices.DeleteFunc(slices.Clone(visible), func(j actions.Job) bool { return !inTab(j, tab) }))
 	}
 	tab := cmp.Or(filters.Filter, "all")
-	listed := slices.DeleteFunc(visible, func(j actions.Job) bool { return !inTab(j, tab) })
+	inView := slices.DeleteFunc(visible, func(j actions.Job) bool { return !inTab(j, tab) })
 
 	from, _ := strconv.Atoi(filters.Cursor)
-	from = min(max(from, 0), len(listed))
-	to := min(from+cmp.Or(filters.Limit, 10), len(listed))
+	from = min(max(from, 0), len(inView))
+	to := min(from+cmp.Or(filters.Limit, 10), len(inView))
 	var next *string
-	if to < len(listed) {
+	if to < len(inView) {
 		next = new(strconv.Itoa(to))
 	}
 
-	return web.JSON(map[string]any{"items": listed[from:to], "counts": counts, "nextCursor": next})
+	return web.JSON(map[string]any{"items": inView[from:to], "counts": counts, "nextCursor": next})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -169,7 +177,7 @@ func find(r *web.Request, user *models.User) (models.JobMatch, error) {
 func inTab(job actions.Job, tab string) bool {
 	switch tab {
 	case "new":
-		return job.State == "new" && len(job.Flags) == 0
+		return job.State == "new" && len(job.Flags) == 0 && job.Blocker == nil
 	case "saved":
 		return job.State == "saved"
 	case "flagged":

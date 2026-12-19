@@ -134,6 +134,7 @@ func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, li
 		WhereEq("user_id", user.ID).
 		WhereIn("state", []string{"new", "saved"}).
 		WhereGe("score", score).
+		WhereNull("blocker").
 		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
 		WhereRaw("job_posting_id not in (select job_posting_id from applications where user_id = ? and job_posting_id is not null)", user.ID).
 		OrderByDesc("score").
@@ -176,6 +177,7 @@ func MayApplyStill(ctx context.Context, user *models.User, s models.Settings, ap
 		WhereEq("user_id", user.ID).
 		WhereEq("job_posting_id", *application.JobPostingID).
 		WhereGe("score", score).
+		WhereNull("blocker").
 		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
 		Exists(ctx)
 }
