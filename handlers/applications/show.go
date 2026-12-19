@@ -23,6 +23,9 @@ type Detail struct {
 	Questions []Answer            `json:"questions"`
 	Documents []AttachedDocument  `json:"documents"`
 	Cover     *models.CoverLetter `json:"coverLetter"`
+	// Form is how far Njia got with the employer's web form, if they have one.
+	Form    *models.FormFill `json:"form"`
+	CanFill bool             `json:"canFill"`
 }
 
 type Moment struct {
@@ -57,6 +60,8 @@ type Email struct {
 type Answer struct {
 	Label  string `json:"label"`
 	Answer string `json:"answer"`
+	// By is ai when AI wrote it.
+	By string `json:"by,omitempty"`
 }
 
 type AttachedDocument struct {
@@ -110,10 +115,11 @@ func Show(r *web.Request) *web.Response {
 
 	if application.Draft != nil {
 		draft := application.Draft.V
-		d.Cover = draft.CoverLetter
+		d.Cover, d.Form = draft.CoverLetter, draft.Form
+		d.CanFill = actions.FormOpen(r, &application) == nil
 		for _, q := range draft.Questions {
 			if q.Answer != "" {
-				d.Questions = append(d.Questions, Answer{Label: q.Label, Answer: q.Answer})
+				d.Questions = append(d.Questions, Answer{Label: q.Label, Answer: q.Answer, By: q.By})
 			}
 		}
 		var ids []string

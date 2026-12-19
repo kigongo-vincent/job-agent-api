@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -63,7 +64,7 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 		}
 		links, absent := linksFor(how, resume)
 		subject := how.SubjectFor(posting.Title, user.Name)
-		message := fmt.Sprintf("Hello %s team,\n\nI'd like to apply for the %s role. My CV and cover letter are attached, and I'd be glad to talk whenever suits you.%s\n\nKind regards,\n%s", company.Name, posting.Title, links, user.Name)
+		message := fmt.Sprintf("Hello %s team,\n\n%s%s\n\nKind regards,\n%s", company.Name, emailOpening(posting.Title), links, user.Name)
 		draft.Questions = append(draft.Questions, askedInEmail(posting, how, absent)...)
 		draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
 	}
@@ -241,6 +242,17 @@ func RefreshDraft(ctx context.Context, user *models.User, application *models.Ap
 		if needs == "" {
 			needs = "Finish on their site"
 		}
+		if draft.Form != nil {
+			form := *draft.Form
+			if form.Status == models.FormReady || form.Status == models.FormNeedsYou {
+				form.Status = models.FormReady
+				if application.Missing > 0 {
+					form.Status = models.FormNeedsYou
+				}
+			}
+			draft.Form = &form
+			needs = cmp.Or(formNeeds[form.Status], needs)
+		}
 	}
 	var parts []string
 	if unanswered > 0 {
@@ -265,6 +277,9 @@ func ApplyDraftUpdate(ctx context.Context, user *models.User, application *model
 	draft := cloneDraft(application.Draft.V)
 	for i := range draft.Questions {
 		if answer, ok := answers[draft.Questions[i].ID]; ok {
+			if strings.TrimSpace(answer) != strings.TrimSpace(draft.Questions[i].Answer) {
+				draft.Questions[i].By = ""
+			}
 			draft.Questions[i].Answer = answer
 		}
 	}
@@ -305,7 +320,26 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 	if len(draft.Questions) == 0 {
 		return nil
 	}
+	earlier, err := earlierAnswers(ctx, user)
+	if err != nil {
+		return err
+	}
+	for i := range draft.Questions {
+		question := &draft.Questions[i]
+		if !strings.HasPrefix(question.ID, askPrefix) {
+			question.Answer = cmp.Or(earlier.to(question.ID, question.Label, nil), question.Answer)
+		}
+	}
 
+	return nil
+}
+
+// given are the user's own answers, newest first.
+type given []models.DraftQuestion
+
+// earlierAnswers are what the user answered on their last applications. What AI
+// wrote, and what was about one advert, isn't theirs to repeat.
+func earlierAnswers(ctx context.Context, user *models.User) (given, error) {
 	earlier, err := model.Query[models.Application]().
 		WhereEq("user_id", user.ID).
 		WhereNotNull("draft").
@@ -313,26 +347,38 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 		Limit(50).
 		Get(ctx)
 	if err != nil {
-		return fmt.Errorf("loading earlier answers: %w", err)
+		return nil, fmt.Errorf("loading earlier answers: %w", err)
 	}
-
-	for i := range draft.Questions {
-		question := &draft.Questions[i]
-		if strings.HasPrefix(question.ID, askPrefix) {
-			continue
-		}
-		for _, application := range earlier {
-			at := slices.IndexFunc(application.Draft.V.Questions, func(q models.DraftQuestion) bool {
-				return q.Answer != "" && (q.ID == question.ID || strings.EqualFold(q.Label, question.Label))
-			})
-			if at >= 0 {
-				question.Answer = application.Draft.V.Questions[at].Answer
-				break
+	var answers given
+	for _, application := range earlier {
+		for _, q := range application.Draft.V.Questions {
+			// A long answer on a form is usually about that employer.
+			personal := q.Kind != "long" || !strings.HasPrefix(q.ID, formPrefix)
+			if strings.TrimSpace(q.Answer) != "" && q.By != "ai" && personal && !strings.HasPrefix(q.ID, askPrefix) {
+				answers = append(answers, q)
 			}
 		}
 	}
 
-	return nil
+	return answers, nil
+}
+
+// to is the answer given before to the same question. With options, only one
+// of them counts.
+func (g given) to(id, label string, options []string) string {
+	for _, q := range g {
+		if q.ID != id && !strings.EqualFold(q.Label, label) {
+			continue
+		}
+		if len(options) == 0 {
+			return q.Answer
+		}
+		if option := pick(options, q.Answer); option != "" {
+			return option
+		}
+	}
+
+	return ""
 }
 
 func draftReason(draft models.Draft, unanswered int, absent []string) string {
@@ -350,6 +396,19 @@ func draftReason(draft models.Draft, unanswered int, absent []string) string {
 	}
 	if draft.Channel != "email" && draft.By == "email" {
 		return "This employer wants an email, but the job board only shows the address on its own page. Open the page to get it, then email your documents."
+	}
+	if draft.Form != nil {
+		switch draft.Form.Status {
+		case models.FormReading:
+			return "Njia is reading their form to see what it asks."
+		case models.FormReady:
+			return "Everything their form asks is answered. Njia can fill it in and send it."
+		case models.FormFilling, models.FormSending:
+			return "Njia is filling in their form now."
+		}
+		if draft.Form.Reason != "" {
+			return draft.Form.Reason
+		}
 	}
 	if draft.Channel != "email" {
 		return "This employer only takes applications on their own site, so Njia can't send it for you. Your documents are ready to use there."

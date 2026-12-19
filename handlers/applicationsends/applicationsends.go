@@ -1,11 +1,13 @@
 package applicationsends
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/handlers/drafts"
 	"app/jobs"
 	"app/models"
@@ -27,6 +29,12 @@ func Store(r *web.Request) *web.Response {
 	}
 	if application.Missing > 0 {
 		return web.Fail(apierror.New(http.StatusUnprocessableEntity, "incomplete", fmt.Sprintf("%s still needed before it can be sent.", *application.Needs)))
+	}
+
+	if form := application.Draft.V.Form; form != nil && (form.Status == models.FormFilling || form.Status == models.FormSending) {
+		if err := actions.FormOpen(r, &application); errors.Is(err, actions.ErrFormBusy) {
+			return web.Fail(err)
+		}
 	}
 
 	user := models.CurrentUser(r)

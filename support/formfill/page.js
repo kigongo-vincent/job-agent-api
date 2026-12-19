@@ -1,0 +1,319 @@
+// Runs inside the employer's page. Every call evaluates this whole file, then
+// one of the functions it returns. Elements are tagged with data-njia, so an
+// answer finds the field it was written for.
+(() => {
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim()
+  const short = (s, n = 300) => (s.length > n ? s.slice(0, n) : s)
+  const textOf = (el) => clean(el && (el.innerText || el.textContent))
+
+  const shown = (el) => {
+    if (!el || !el.isConnected) return false
+    const box = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    if (style.visibility === 'hidden' || style.display === 'none') return false
+    // Traps for bots are parked off the page or squashed to nothing.
+    return box.width > 2 && box.height > 2 && box.right + scrollX > 0 && box.bottom + scrollY > 0
+  }
+  const seeThrough = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return true
+    return false
+  }
+
+  let next = 0
+  const tag = (el) => {
+    if (!el.dataset.njia) {
+      while (document.querySelector(`[data-njia="n${next}"]`)) next++
+      el.dataset.njia = `n${next}`
+    }
+    return el.dataset.njia
+  }
+  const find = (id) => document.querySelector(`[data-njia="${id}"]`)
+
+  const named = (ids) => clean((ids || '').split(/\s+/).map((id) => id && textOf(document.getElementById(id))).filter(Boolean).join(' '))
+  const ownLabel = (el) => {
+    if (el.labels && el.labels.length) return clean([...el.labels].map(textOf).join(' '))
+    return named(el.getAttribute('aria-labelledby')) || clean(el.getAttribute('aria-label'))
+  }
+  // The words just above a control that has no label of its own.
+  const UPLOAD = /^(attach|upload|browse|choose|select|drop|drag|add)(( and drop| a| an| your| the| from)?( local| computer)? ?(files?|documents?|here|device)?)*( here)?( or .*)?$/i
+  const nearby = (el) => {
+    for (let e = el, up = 0; e && up < 4; e = e.parentElement, up++) {
+      for (let s = e.previousElementSibling; s; s = s.previousElementSibling) {
+        if (s.matches('input, select, textarea') || s.querySelector('input, select, textarea')) return ''
+        const t = textOf(s)
+        if (t && !(el.type === 'file' && UPLOAD.test(t))) return short(t)
+      }
+    }
+    return ''
+  }
+  const labelOf = (el) => ownLabel(el) || nearby(el) || clean(el.placeholder) || clean((el.name || '').replace(/[_\-[\]]+/g, ' '))
+  const groupLabel = (els) => {
+    const box = els[0].closest('fieldset, [role=radiogroup], [role=group]')
+    if (box) {
+      const legend = box.querySelector('legend')
+      const t = (legend && textOf(legend)) || named(box.getAttribute('aria-labelledby')) || clean(box.getAttribute('aria-label'))
+      if (t) return t
+    }
+    // The smallest box around every option: its heading is the question.
+    let around = els[0].parentElement
+    while (around && !els.every((e) => around.contains(e))) around = around.parentElement
+    const first = els[0].closest('label') || els[0]
+    return (around && nearby(first)) || clean((els[0].name || '').replace(/[_\-[\]]+/g, ' '))
+  }
+  const hintOf = (el) => short(named(el.getAttribute('aria-describedby')), 200)
+  const mustFill = (el, label) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$|\*|\(required\)/i.test(label)
+  const tidy = (label) => short(clean(label.replace(/\(required\)/gi, '').replace(/[*✱]/g, '').replace(/\s*:\s*$/, '')))
+
+  const CONTROLS = 'input, select, textarea, [role=radio], [role=checkbox]'
+  const skipped = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'search'])
+  const kindOf = (el) => (el.tagName === 'INPUT' ? (el.type || 'text').toLowerCase() : el.tagName.toLowerCase())
+  const isCombo = (el) => el.tagName === 'INPUT' && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list')
+  const usable = (el) => {
+    const kind = kindOf(el)
+    if (skipped.has(kind) || el.disabled || el.readOnly && !isCombo(el)) return false
+    if (el.closest('header, nav, footer, [aria-hidden=true], [role=search]') && kind !== 'file') return false
+    // Pages hide the real file, radio and tick inputs behind styled ones.
+    if (kind === 'file') return true
+    if (kind === 'radio' || kind === 'checkbox') return shown(el) || [...(el.labels || [])].some(shown)
+    return shown(el) && (isCombo(el) || !seeThrough(el))
+  }
+
+  // The form to fill: the one with the CV upload, or else the fullest.
+  const scope = () => {
+    const forms = [...document.querySelectorAll('form')].filter((f) => f.getAttribute('role') !== 'search')
+    const size = (f) => [...f.querySelectorAll(CONTROLS)].filter(usable).length
+    const best = forms.map((f) => [size(f) + (f.querySelector('input[type=file]') ? 100 : 0), f]).sort((a, b) => b[0] - a[0])[0]
+    const all = [...document.querySelectorAll(CONTROLS)].filter(usable).length
+    return best && best[0] >= 2 && (best[0] >= 100 || best[0] * 2 >= all) ? best[1] : document.body
+  }
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const optionsShown = (el) => {
+    const list = document.getElementById(el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '') || document
+    return [...list.querySelectorAll('[role=option]')].filter(shown)
+  }
+  const openCombo = async (el) => {
+    const box = el.closest('[class*=control]') || el
+    el.focus()
+    box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    if (box === el) el.click()
+    for (let i = 0; i < 8; i++) {
+      await wait(60)
+      if (optionsShown(el).length) return optionsShown(el)
+    }
+    return []
+  }
+  const closeCombo = (el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }))
+    el.blur()
+  }
+
+  const fieldsIn = async (form) => {
+    const fields = []
+    const grouped = new Set()
+    const controls = [...form.querySelectorAll(CONTROLS)].filter(usable)
+    for (const el of controls) {
+      if (grouped.has(el)) continue
+      const role = el.getAttribute('role')
+      let kind = role === 'radio' || role === 'checkbox' ? role : kindOf(el)
+      if (kind === 'radio' || kind === 'checkbox') {
+        const box = el.closest('fieldset, [role=radiogroup], [role=group]')
+        const group = controls.filter((o) => {
+          if ((o.getAttribute('role') === kind ? kind : kindOf(o)) !== kind) return false
+          if (o === el) return true
+          return el.name ? o.name === el.name : box && box.contains(o)
+        })
+        group.forEach((o) => grouped.add(o))
+        if (kind === 'radio' || group.length > 1) {
+          const label = groupLabel(group)
+          const options = group.map((o) => ({ id: tag(o), text: tidy(ownLabel(o) || clean(o.value)) })).filter((o) => o.text)
+          fields.push({ id: options.length ? options[0].id : tag(el), kind: kind === 'radio' ? 'choice' : 'many', label: tidy(label), hint: '', required: group.some((o) => mustFill(o, '')) || /\*|\(required\)/i.test(label), options: options.map((o) => o.text), refs: options.map((o) => o.id), name: el.name || '' })
+          continue
+        }
+        const label = ownLabel(el) || nearby(el)
+        fields.push({ id: tag(el), kind: 'tick', label: tidy(label), hint: hintOf(el), required: mustFill(el, label), options: [], refs: [], name: el.name || '', value: el.checked || el.getAttribute('aria-checked') === 'true' ? 'yes' : '' })
+        continue
+      }
+      const label = kind === 'file' ? groupFileLabel(el) : labelOf(el)
+      const field = { id: tag(el), kind, label: tidy(label), hint: hintOf(el) || (el.placeholder && el.placeholder !== label ? short(clean(el.placeholder), 120) : ''), required: mustFill(el, label), options: [], refs: [], name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '', accept: el.accept || '', max: el.maxLength > 0 ? el.maxLength : 0, value: kind === 'file' ? (el.files.length ? 'yes' : '') : clean(el.value) }
+      if (kind === 'select') {
+        const real = [...el.options].filter((o) => o.value !== '' && !o.disabled && !/^(please )?(select|choose)\b|^-+/i.test(clean(o.text)))
+        field.kind = el.multiple ? 'many' : 'choice'
+        field.options = real.map((o) => clean(o.text))
+        if (!real.some((o) => o.selected)) field.value = ''
+      } else if (isCombo(el)) {
+        field.kind = 'combo'
+        const chosen = el.closest('[class*=control]')
+        const value = chosen && chosen.querySelector('[class*=singleValue], [class*=single-value]')
+        field.value = value ? textOf(value) : clean(el.value)
+        if (!field.value) {
+          field.options = (await openCombo(el)).map(textOf).filter(Boolean).slice(0, 60)
+          closeCombo(el)
+        }
+      } else if (kind === 'textarea') field.kind = 'long'
+      else if (kind === 'file') field.kind = 'file'
+      else if (!['email', 'tel', 'url', 'number', 'date', 'password'].includes(kind)) field.kind = 'text'
+      if (field.options.length > 200) field.options = field.options.slice(0, 200)
+      fields.push(field)
+    }
+    return fields
+  }
+  // An upload's own label is often just "Attach"; the question is around it.
+  const groupFileLabel = (el) => {
+    const own = ownLabel(el)
+    if (own && !UPLOAD.test(own)) return own
+    const box = el.closest('fieldset, [role=group], [class*=field], [class*=upload], li')
+    const outer = box && (named(box.getAttribute('aria-labelledby')) || textOf(box.querySelector('legend, label, h2, h3, h4')))
+    const name = clean((el.name || el.id || '').replace(/[_\-[\]]+/g, ' '))
+    return (outer && !UPLOAD.test(outer) && outer) || nearby(el) || name || own
+  }
+
+  const NO_PRESS = /linked ?in|indeed|google|facebook|seek|xing|upload|attach|browse|cancel|back|previous|later|draft|remove|delete|add (another|more)|auto.?fill|parse|sign|log ?in|register|search|subscribe|share|copy|clear|reset|close/i
+  const SUBMIT = /^(submit|send|apply|finish|complete|confirm)\b|submit (my |your |the )?(application|form)|send (my |your )?(application|cv)/i
+  const NEXT = /^(next|continue|proceed|save (and|&) (continue|next)|review|go to)\b/i
+  const buttonText = (b) => clean(b.innerText || b.value || b.getAttribute('aria-label'))
+  const buttonsIn = (form) => {
+    const all = [...form.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter((b) => shown(b) && !b.closest('header, nav, footer'))
+    const ok = all.filter((b) => !NO_PRESS.test(buttonText(b)))
+    const onward = ok.filter((b) => NEXT.test(buttonText(b))).pop()
+    const send = ok.filter((b) => SUBMIT.test(buttonText(b))).pop() || (onward ? null : ok.filter((b) => b.type === 'submit').pop())
+    return { next: onward ? tag(onward) : '', submit: send ? tag(send) : '', submitText: send ? buttonText(send) : '' }
+  }
+
+  const APPLY = /^(apply|apply (now|here|online|today|directly)|apply (for|to) (this|the) (job|role|position|vacancy)|click here to apply|start (your |my )?application|i['’]?m interested|begin application|go to application)\b.{0,25}$/i
+  const applyLinks = () =>
+    [...document.querySelectorAll('a[href], button, [role=button]')]
+      .filter((a) => shown(a) && APPLY.test(buttonText(a)) && !a.closest('form input'))
+      .slice(0, 8)
+      .map((a) => ({ id: tag(a), text: buttonText(a), href: a.tagName === 'A' ? a.href : '' }))
+
+  const ATS = /greenhouse\.io|lever\.co|ashbyhq|workable|smartrecruiters|recruitee|breezy|bamboohr|teamtailor|personio|zohorecruit|freshteam|jotform|typeform|forms\.office|docs\.google\.com\/forms/i
+  const formFrames = () => [...document.querySelectorAll('iframe')].filter((f) => shown(f) && f.src && ATS.test(f.src)).map((f) => f.src)
+
+  // Checks that a person is there are for a person to pass.
+  const captcha = () => {
+    const frames = [...document.querySelectorAll('iframe')].filter((f) => /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|funcaptcha|captcha-delivery|geetest/i.test(f.src || ''))
+    if (frames.some((f) => shown(f) && !f.closest('.grecaptcha-badge') && f.getBoundingClientRect().height > 40)) return true
+    const boxes = [...document.querySelectorAll('.g-recaptcha, .h-captcha, .cf-turnstile, #captcha, input[name*=captcha i]:not([type=hidden])')]
+    if (boxes.some((b) => b.dataset.size !== 'invisible' && shown(b))) return true
+    return /^(just a moment|attention required|access denied|are you a robot|verify you are human)/i.test(document.title)
+  }
+
+  const problems = (form) => {
+    const found = []
+    for (const el of form.querySelectorAll(CONTROLS)) {
+      const bad = el.getAttribute('aria-invalid') === 'true' || (el.willValidate && !el.validity.valid && !skipped.has(kindOf(el)))
+      if (bad && usable(el)) found.push(tidy(labelOf(el)) + (el.validationMessage ? `: ${clean(el.validationMessage)}` : ''))
+    }
+    for (const el of document.querySelectorAll('[role=alert], .error, .errors, .field-error, .error-message, .invalid-feedback, .help-block.error, .form-error')) {
+      const t = textOf(el)
+      if (t && t.length < 200 && shown(el)) found.push(t)
+    }
+    return [...new Set(found)].slice(0, 6)
+  }
+
+  const read = async () => {
+    const form = scope()
+    const fields = await fieldsIn(form)
+    const b = buttonsIn(form)
+    const outside = form === document.body ? b : b.submit || b.next ? b : buttonsIn(document.body)
+    return {
+      url: location.href,
+      title: clean(document.title),
+      heading: short(textOf(document.querySelector('h1, h2'))),
+      text: short(textOf(document.body), 6000),
+      fields,
+      next: outside.next,
+      submit: outside.submit,
+      links: applyLinks(),
+      frames: formFrames(),
+      captcha: captcha(),
+      password: [...document.querySelectorAll('input[type=password]')].some(shown),
+      problems: problems(form),
+    }
+  }
+
+  const put = (el, value) => {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+    el.focus()
+    // React keeps its own copy of the value, so go through the native setter.
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    el.blur()
+  }
+  const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase()
+  const tick = (el, on = true) => {
+    const is = () => (el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true')
+    if (is() === on) return true
+    el.click()
+    if (is() !== on && el.labels && el.labels[0]) el.labels[0].click()
+    return is() === on
+  }
+
+  // Fills each field, then says which ones didn't take.
+  const fill = async (answers) => {
+    const failed = []
+    for (const a of answers) {
+      const el = find(a.id)
+      let ok = false
+      try {
+        if (!el) ok = false
+        else if (a.file) {
+          const bytes = Uint8Array.from(atob(a.file.data), (c) => c.charCodeAt(0))
+          const box = new DataTransfer()
+          box.items.add(new File([bytes], a.file.name, { type: a.file.mime }))
+          el.files = box.files
+          el.dispatchEvent(new Event('input', { bubbles: true }))
+          el.dispatchEvent(new Event('change', { bubbles: true }))
+          await wait(400)
+          // Some pages upload it at once and swap the input for its name.
+          ok = !el.isConnected || el.files.length > 0 || document.body.innerText.includes(a.file.name)
+        } else if (a.kind === 'choice' && el.tagName === 'SELECT') {
+          const option = [...el.options].find((o) => same(o.text, a.value))
+          if (option) put(el, option.value)
+          ok = !!option && el.value === option.value
+        } else if (a.kind === 'choice') {
+          const at = find(a.ref)
+          ok = !!at && tick(at)
+        } else if (a.kind === 'tick') ok = tick(el)
+        else if (a.kind === 'combo') {
+          let options = await openCombo(el)
+          let match = options.find((o) => same(textOf(o), a.value))
+          if (!match) {
+            put(el, a.value)
+            el.focus()
+            for (let i = 0; i < 25 && !match; i++) {
+              await wait(100)
+              options = optionsShown(el)
+              match = options.find((o) => same(textOf(o), a.value)) || (a.loose && options.find((o) => textOf(o).toLowerCase().startsWith(a.value.toLowerCase())))
+            }
+          }
+          if (match) {
+            match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+            match.click()
+            ok = true
+          } else closeCombo(el)
+        } else {
+          put(el, a.value)
+          ok = clean(el.value) !== ''
+        }
+      } catch {
+        ok = false
+      }
+      if (!ok) failed.push(a.id)
+    }
+    return failed
+  }
+
+  const press = (id) => {
+    const el = find(id)
+    if (!el) return false
+    el.removeAttribute('target')
+    el.scrollIntoView({ block: 'center' })
+    el.click()
+    return true
+  }
+
+  return { read, fill, press }
+})()

@@ -28,6 +28,7 @@ import (
 	adminuseremails "app/handlers/admin/useremails"
 	adminusers "app/handlers/admin/users"
 	"app/handlers/aiusage"
+	"app/handlers/applicationforms"
 	"app/handlers/applications"
 	"app/handlers/applicationsendnows"
 	"app/handlers/applicationsends"
@@ -67,6 +68,7 @@ import (
 	"app/handlers/settings"
 	"app/handlers/stories"
 	"app/handlers/topics"
+	"app/handlers/writingimprovements"
 	"app/support/guards"
 )
 
@@ -122,6 +124,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/profile", profile.Show)
 		route.Put("/profile", profile.Update)
 		route.Post("/profile/cv-reading", cvreadings.Store)
+		route.Post("/writing-improvements", writingimprovements.Store)
 		route.Get("/preferences", preferences.Show)
 		route.Put("/preferences", preferences.Update)
 
@@ -150,6 +153,8 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Delete("/applications/{application}/cover-letter", coverletters.Destroy)
 		route.Get("/applications/{application}/cover-letter/pdf", coverletterfiles.Show)
 		route.Post("/applications/{application}/send", applicationsends.Store)
+		route.Post("/applications/{application}/form", applicationforms.Store)
+		route.Get("/applications/{application}/form/picture", applicationforms.Show)
 		route.Post("/applications/{application}/send-now", applicationsendnows.Store)
 
 		route.Get("/prep", prep.Show)

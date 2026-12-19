@@ -54,10 +54,14 @@ func (j AutoApply) Handle(ctx context.Context) error {
 		return err
 	}
 	for i := range matches {
-		if _, err := actions.StartApplication(ctx, &user, matches[i]); err != nil {
+		application, err := actions.StartApplication(ctx, &user, matches[i])
+		if err != nil {
 			return err
 		}
 		if err := model.Update(ctx, &matches[i], db.Values{"state": "applied"}); err != nil {
+			return err
+		}
+		if err := Continue(ctx, &user, application, matches[i].Score); err != nil {
 			return err
 		}
 	}
@@ -68,6 +72,9 @@ func (j AutoApply) Handle(ctx context.Context) error {
 func (AutoApply) sendReady(ctx context.Context, user *models.User, settings models.Settings) error {
 	left, err := actions.SendAllowance(ctx, user.ID, settings)
 	if err != nil || left == 0 {
+		return err
+	}
+	if err := actions.ReleaseStuckPolish(ctx, user.ID); err != nil {
 		return err
 	}
 	drafts, err := actions.ReadyDrafts(ctx, user.ID)
@@ -92,6 +99,16 @@ func (AutoApply) sendReady(ctx context.Context, user *models.User, settings mode
 			return err
 		}
 		left--
+	}
+
+	forms, err := actions.ReadyForms(ctx, user, settings)
+	if err != nil {
+		return err
+	}
+	for _, form := range forms[:min(left, len(forms))] {
+		if _, err := queue.Dispatch(ctx, FillForm{ApplicationID: form.ID, Send: true, Alone: true}); err != nil {
+			return err
+		}
 	}
 
 	return nil

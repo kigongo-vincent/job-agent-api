@@ -23,11 +23,17 @@ type AIFeature struct {
 	Detail string `json:"detail"`
 }
 
-const AICVReading = "cv_reading"
+const (
+	AICVReading   = "cv_reading"
+	AIFormFilling = "form_filling"
+	AIWriting     = "writing_help"
+)
 
 var AIFeatures = []AIFeature{
 	{Key: AICVReading, Label: "CV reading", Detail: "Fills in the profile from an uploaded CV"},
-	{Key: AICoverLetter, Label: "Cover letters", Detail: "Writes a cover letter for a job from the profile"},
+	{Key: AICoverLetter, Label: "Cover letters", Detail: "Writes the cover letter and email for a job from the profile"},
+	{Key: AIFormFilling, Label: "Web form answers", Detail: "Answers employers' form questions from the profile"},
+	{Key: AIWriting, Label: "Profile writing", Detail: "Improves the summary and work history when someone asks"},
 	{Key: AIJobSearch, Label: "Web job search", Detail: "Searches the web for jobs that fit each person's search, adding to what the crawler finds"},
 }
 

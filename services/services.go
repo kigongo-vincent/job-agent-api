@@ -9,6 +9,7 @@ import (
 
 	"app/support/cvparse"
 	"app/support/filestore"
+	"app/support/formfill"
 	"app/support/jobsearch"
 )
 
@@ -21,6 +22,9 @@ type Services struct {
 	CV cvparse.Parser
 	// JobSearch, when set, replaces the web job search; tests set a fake.
 	JobSearch jobsearch.Finder
+	// Browser fills in employers' web forms. Nil when no browser is set up, and
+	// users finish those applications themselves.
+	Browser formfill.Browser
 	// Files holds users' uploads on the backend STORAGE_DRIVER picks.
 	Files filestore.Store
 	// StorageDriver names the backend Files uses: local, r2 or cloudinary.
@@ -50,6 +54,10 @@ func New(env *config.Env, app *laravel.App) Services {
 			Password: env.String("ADMIN_PASSWORD", "Njia@2026"),
 		},
 	}
+	if address := env.String("BROWSER_URL", ""); address != "" {
+		s.Browser = &formfill.Chrome{URL: address, Host: env.String("BROWSER_SEES_HOST", "")}
+	}
+
 	return s
 }
 

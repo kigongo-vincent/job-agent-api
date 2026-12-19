@@ -198,6 +198,11 @@ func saveDraft(ctx context.Context, user *models.User, application *models.Appli
 }
 
 func coverLetterWriter(ctx context.Context, user *models.User) (Writer, error) {
+	return writerFor(ctx, user, AICoverLetter)
+}
+
+// writerFor is the linked AI, if it's set up and user may use it for feature.
+func writerFor(ctx context.Context, user *models.User, feature string) (Writer, error) {
 	settings, err := AISettingsOf(ctx)
 	if err != nil {
 		return nil, err
@@ -206,7 +211,7 @@ func coverLetterWriter(ctx context.Context, user *models.User) (Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := AllowAI(ctx, user, AICoverLetter); err != nil {
+	if err := AllowAI(ctx, user, feature); err != nil {
 		return nil, err
 	}
 
@@ -217,16 +222,32 @@ func writeWithAI(ctx context.Context, writer Writer, resume models.Resume, appli
 	ctx, cancel := context.WithTimeout(ctx, coverLetterTimeout)
 	defer cancel()
 
+	job, err := jobBrief(ctx, application, posting, 6000)
+	if err != nil {
+		return "", ai.Usage{}, err
+	}
+	prompt := fmt.Sprintf("%s\n\n<job>\n%s</job>\n\n<profile>\n%s</profile>\n\nWrite the cover letter.", toneGuide[tone], job, profileText(resume))
+	text, usage, err := writer.Write(ctx, coverLetterInstructions, prompt)
+	if err == nil && strings.TrimSpace(text) == "" {
+		err = errors.New("the answer was empty")
+	}
+
+	return text, usage, err
+}
+
+// jobBrief is the job in plain text for an AI prompt, its description cut to
+// limit letters.
+func jobBrief(ctx context.Context, application *models.Application, posting *models.JobPosting, limit int) (string, error) {
 	var job strings.Builder
 	fmt.Fprintf(&job, "Role: %s\nCompany: %s\n", application.Title, application.Company)
 	if posting != nil {
 		fmt.Fprintf(&job, "Location: %s\n", posting.Location)
 		advert, err := AdvertOf(ctx, posting.ID)
 		if err != nil {
-			return "", ai.Usage{}, err
+			return "", err
 		}
 		if text := cmp.Or(jobpost.Text(advert), posting.Summary); text != "" {
-			fmt.Fprintf(&job, "\nDescription:\n%s\n", truncate(text, 6000))
+			fmt.Fprintf(&job, "\nDescription:\n%s\n", truncate(text, limit))
 		}
 		for _, list := range []struct {
 			title string
@@ -238,13 +259,7 @@ func writeWithAI(ctx context.Context, writer Writer, resume models.Resume, appli
 		}
 	}
 
-	prompt := fmt.Sprintf("%s\n\n<job>\n%s</job>\n\n<profile>\n%s</profile>\n\nWrite the cover letter.", toneGuide[tone], job.String(), profileText(resume))
-	text, usage, err := writer.Write(ctx, coverLetterInstructions, prompt)
-	if err == nil && strings.TrimSpace(text) == "" {
-		err = errors.New("the answer was empty")
-	}
-
-	return text, usage, err
+	return job.String(), nil
 }
 
 func profileText(r models.Resume) string {

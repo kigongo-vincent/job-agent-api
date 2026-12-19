@@ -36,7 +36,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(drafts.Of(application))
+	return web.JSON(drafts.Of(r, application))
 }
 
 type Edit struct {
@@ -66,7 +66,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(drafts.Of(application))
+	return web.JSON(drafts.Of(r, application))
 }
 
 func Destroy(r *web.Request) *web.Response {
@@ -79,5 +79,5 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(drafts.Of(application))
+	return web.JSON(drafts.Of(r, application))
 }

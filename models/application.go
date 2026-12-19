@@ -60,6 +60,44 @@ type Draft struct {
 	Instructions string `json:"instructions,omitempty"`
 	// CoverLetter is the letter Njia wrote for this job, if the user asked.
 	CoverLetter *CoverLetter `json:"coverLetter,omitempty"`
+	// Form is how far Njia got with the employer's web form, nil if it hasn't
+	// opened it.
+	Form *FormFill `json:"form,omitempty"`
+	// CanFill is worked out when the draft is shown: Njia can open their form.
+	CanFill bool `json:"canFill,omitempty"`
+}
+
+// The states of a web form. Reading and filling can be started again after a
+// crash; sending can't, because the application may have gone.
+const (
+	FormReading  = "reading"
+	FormNeedsYou = "needs_you"
+	FormReady    = "ready"
+	FormFilling  = "filling"
+	FormSending  = "sending"
+	FormSent     = "sent"
+	FormUnsure   = "unsure"
+	FormBlocked  = "blocked"
+	FormFailed   = "failed"
+)
+
+// FormFill is an application going through the employer's own web form.
+type FormFill struct {
+	Status string `json:"status"`
+	// Reason says why it stopped, for the user.
+	Reason string `json:"reason,omitempty"`
+	// URL is the page the form is on.
+	URL string    `json:"url,omitempty"`
+	At  time.Time `json:"at"`
+	// Filled is what went into the form from the profile.
+	Filled []FormAnswer `json:"filled,omitempty"`
+	// PictureID is the document holding a picture of the page at the end.
+	PictureID *string `json:"pictureId,omitempty"`
+}
+
+type FormAnswer struct {
+	Label  string `json:"label"`
+	Answer string `json:"answer"`
 }
 
 // CoverLetter is a generated letter: its text, and the PDF made from it,
@@ -83,6 +121,8 @@ type DraftQuestion struct {
 	Options  []string `json:"options,omitempty"`
 	Required bool     `json:"required"`
 	Answer   string   `json:"answer"`
+	// By is ai when AI wrote the answer and the user hasn't changed it.
+	By string `json:"by,omitempty"`
 }
 
 // DraftDocument is a document the job asks for; DocID is the user's file chosen for it.

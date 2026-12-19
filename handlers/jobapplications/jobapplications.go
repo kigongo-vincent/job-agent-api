@@ -41,7 +41,7 @@ func Store(r *web.Request) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		if err := jobs.SubmitIfAllowed(r, user, application, match.Score); err != nil {
+		if err := jobs.Continue(r, user, application, match.Score); err != nil {
 			return web.Fail(err)
 		}
 	}

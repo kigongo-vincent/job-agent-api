@@ -163,7 +163,10 @@ type Autonomy struct {
 
 type AutonomyChannels struct {
 	Email bool `json:"email"`
+	// Forms gets web forms ready: the questions read and the answers prepared.
 	Forms bool `json:"forms"`
+	// SubmitForms also fills them in and sends them.
+	SubmitForms bool `json:"submitForms"`
 }
 
 type Settings struct {

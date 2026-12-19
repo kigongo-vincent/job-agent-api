@@ -52,6 +52,17 @@ func MaySendAlone(ctx context.Context, user *models.User, s models.Settings, app
 	return to != "" && !isFreeMail(to)
 }
 
+// MaySubmitFormAlone reports whether a finished web form may be sent without
+// the user's approval.
+func MaySubmitFormAlone(ctx context.Context, s models.Settings, application *models.Application) bool {
+	_, auto := AutoScore(s.Autonomy)
+	if !auto || !s.Autonomy.Channels.Forms || !s.Autonomy.Channels.SubmitForms || IsPaused(ctx, s) {
+		return false
+	}
+	// Once the user has touched it, it waits for them.
+	return application.Stage == "draft" && application.UpdatedBy == "system" && application.Missing == 0 && FormAddress(application) != "" && !isBlocked(s, application.Company)
+}
+
 func isBlocked(s models.Settings, company string) bool {
 	return slices.ContainsFunc(s.Blocklist, func(b string) bool {
 		b = strings.TrimSpace(b)
@@ -168,7 +179,46 @@ func ReadyDrafts(ctx context.Context, userID int64) ([]models.Application, error
 // MayApplyStill checks a waiting draft against today's settings and its job:
 // the fit, the deadline and scam signs may have changed since it was prepared.
 func MayApplyStill(ctx context.Context, user *models.User, s models.Settings, application *models.Application) (bool, error) {
-	if !MaySendAlone(ctx, user, s, application) || application.JobPostingID == nil {
+	if !MaySendAlone(ctx, user, s, application) {
+		return false, nil
+	}
+
+	return stillFits(ctx, user, s, application)
+}
+
+// ReadyForms are web forms the agent read and answered, but couldn't send yet
+// because of the day's limit or a pause.
+func ReadyForms(ctx context.Context, user *models.User, s models.Settings) ([]models.Application, error) {
+	waiting, err := model.Query[models.Application]().
+		WhereEq("user_id", user.ID).
+		WhereEq("stage", "draft").
+		WhereEq("missing", 0).
+		WhereEq("updated_by", "system").
+		WhereRaw("draft->'form'->>'status' = ?", models.FormReady).
+		Oldest("created_at").
+		Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading answered forms: %w", err)
+	}
+	var ready []models.Application
+	for i := range waiting {
+		if !MaySubmitFormAlone(ctx, s, &waiting[i]) || FormOpen(ctx, &waiting[i]) != nil {
+			continue
+		}
+		fits, err := stillFits(ctx, user, s, &waiting[i])
+		if err != nil {
+			return nil, err
+		}
+		if fits {
+			ready = append(ready, waiting[i])
+		}
+	}
+
+	return ready, nil
+}
+
+func stillFits(ctx context.Context, user *models.User, s models.Settings, application *models.Application) (bool, error) {
+	if application.JobPostingID == nil {
 		return false, nil
 	}
 	score, _ := AutoScore(s.Autonomy)

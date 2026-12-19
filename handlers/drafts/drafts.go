@@ -2,6 +2,8 @@
 package drafts
 
 import (
+	"context"
+
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -41,7 +43,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(draftOf(application))
+	return web.JSON(draftOf(r, application))
 }
 
 func Update(r *web.Request) *web.Response {
@@ -50,7 +52,7 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(draftOf(application))
+	return web.JSON(draftOf(r, application))
 }
 
 // Fill writes the request's answers, documents, and message into the application's draft and saves it.
@@ -99,13 +101,17 @@ func ownsDocuments(r *web.Request, user *models.User, documents map[string]*stri
 }
 
 // Of is the draft as the web app reads it.
-func Of(application models.Application) models.Draft {
-	return draftOf(application)
+func Of(ctx context.Context, application models.Application) models.Draft {
+	return draftOf(ctx, application)
 }
 
-func draftOf(application models.Application) models.Draft {
+func draftOf(ctx context.Context, application models.Application) models.Draft {
 	draft := application.Draft.V
 	draft.ApplicationID = application.ID
+	draft.CanFill = actions.CanFillForms(ctx) && actions.FormAddress(&application) != ""
+	if draft.CanFill && draft.Form == nil && application.Missing == 0 {
+		draft.Reason = "They take applications on their own web form. Njia can read it, show you the answers, then send it."
+	}
 
 	return draft
 }

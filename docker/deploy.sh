@@ -28,9 +28,11 @@ PORT=${PORT:-8080}
 
 # The API and the worker may each use up to 40% of the memory, so neither can
 # take down nginx, SSH, or the other.
-MEM=$(( $(docker info --format '{{.MemTotal}}') * 40 / 100 ))
+TOTAL=$(docker info --format '{{.MemTotal}}')
+MEM=$(( TOTAL * 40 / 100 ))
+WITH_BROWSER=()
 run() {
-  docker run --env-file "$ENVS" \
+  docker run --env-file "$ENVS" "${WITH_BROWSER[@]}" \
     -e APP_ENV=production -e APP_DEBUG=false -e SERVER_HOST=0.0.0.0 -e SERVER_PORT=8080 \
     -e TRUSTED_PROXIES='*' -e GOMEMLIMIT=$(( MEM * 9 / 10 )) \
     --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp \
@@ -40,8 +42,48 @@ run() {
 }
 
 docker pull -q "$IMAGE"
+
+# The browser that fills in employers' web forms. It holds no secrets, and only
+# the worker shares its network. Without it those forms are left to the users,
+# so nothing here stops the deploy.
+BROWSER="$NAME-browser" BROWSER_IMAGE=chromedp/headless-shell:stable BROWSER_UP=0
+start_browser() {
+  if [ "$TOTAL" -lt 1800000000 ]; then
+    echo "NOTE: web forms aren't filled in: this server has $(( TOTAL / 1048576 )) MB of memory and the browser needs about 1800."
+    return 1
+  fi
+  if ! docker image inspect "$BROWSER_IMAGE" >/dev/null 2>&1 && [ "$(df -Pm "$(docker info --format '{{.DockerRootDir}}')" 2>/dev/null | awk 'NR==2{print $4}')" -lt 2500 ] 2>/dev/null; then
+    echo "NOTE: web forms aren't filled in: there isn't enough disk space for the browser."
+    return 1
+  fi
+  docker pull -q "$BROWSER_IMAGE" >/dev/null 2>&1 || docker image inspect "$BROWSER_IMAGE" >/dev/null 2>&1 || return 1
+  docker network inspect "$BROWSER" >/dev/null 2>&1 || docker network create "$BROWSER" >/dev/null || return 1
+  # The old worker may be in the middle of a form, so it stops first.
+  docker stop -t 300 "$NAME-worker" >/dev/null 2>&1 || true
+  docker rm -f "$BROWSER" >/dev/null 2>&1 || true
+  docker run -d --name "$BROWSER" --restart unless-stopped --network "$BROWSER" --network-alias browser \
+    --cap-drop ALL --security-opt no-new-privileges:true --user 65534:65534 -e HOME=/tmp \
+    --read-only --tmpfs /tmp:size=256m --shm-size 256m \
+    --memory 900m --memory-swap 900m --oom-score-adj 600 --cpus 1 --pids-limit 512 \
+    --log-opt max-size=5m --log-opt max-file=2 "$BROWSER_IMAGE" >/dev/null || return 1
+  for _ in $(seq 1 15); do
+    if docker logs "$BROWSER" 2>&1 | grep -q 'DevTools listening'; then return 0; fi
+    sleep 1
+  done
+  docker logs --tail 20 "$BROWSER" 2>&1 || true
+  return 1
+}
 echo "Migrating the database..."
 run --rm "$IMAGE" migrate --force
+
+if start_browser; then
+  BROWSER_UP=1
+  WITH_BROWSER=(-e BROWSER_URL=ws://browser:9222)
+  echo "The browser for web forms is up."
+else
+  docker rm -f "$BROWSER" >/dev/null 2>&1 || true
+  echo "Going on without the browser for web forms."
+fi
 
 # The API listens on this machine only: nginx or Caddy handles HTTPS.
 docker rm -f "$NAME-old" >/dev/null 2>&1 || true
@@ -65,6 +107,7 @@ if [ "$UP" != 1 ]; then
     docker start "$NAME" >/dev/null
     echo "The previous version is running again."
   fi
+  docker start "$NAME-worker" >/dev/null 2>&1 || true
   exit 1
 fi
 docker rm "$NAME-old" >/dev/null 2>&1 || true
@@ -74,7 +117,9 @@ echo "API is up on 127.0.0.1:$PORT."
 # it's doing, so no application is sent twice.
 docker stop -t 300 "$NAME-worker" >/dev/null 2>&1 || true
 docker rm -f "$NAME-worker" >/dev/null 2>&1 || true
-run -d --name "$NAME-worker" --restart unless-stopped "$IMAGE" queue:work --concurrency=4 >/dev/null
+NETWORK=()
+[ "$BROWSER_UP" != 1 ] || NETWORK=(--network "$BROWSER")
+run -d "${NETWORK[@]}" --name "$NAME-worker" --restart unless-stopped "$IMAGE" queue:work --concurrency=4 >/dev/null
 sleep 5
 if [ "$(docker container inspect -f '{{.State.Running}} {{.RestartCount}}' "$NAME-worker")" != "true 0" ]; then
   echo "ERROR: the worker did not stay up. Its last lines:"

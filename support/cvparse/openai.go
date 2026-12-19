@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +67,16 @@ func (o *OpenAI) chat(ctx context.Context, body map[string]any) (chatResponse, a
 	if err != nil {
 		return chatResponse{}, ai.Usage{}, err
 	}
+	if wait, ok := shortWait(res); ok {
+		select {
+		case <-ctx.Done():
+			return chatResponse{}, ai.Usage{}, ctx.Err()
+		case <-time.After(wait):
+		}
+		if res, err = req.Post(ctx, strings.TrimRight(o.BaseURL, "/")+"/chat/completions"); err != nil {
+			return chatResponse{}, ai.Usage{}, err
+		}
+	}
 	out, err := res.JSON[chatResponse]()
 	if res.Failed() {
 		if err == nil && out.Error != nil && out.Error.Message != "" {
@@ -81,6 +93,20 @@ func (o *OpenAI) chat(ctx context.Context, body map[string]any) (chatResponse, a
 	}
 
 	return out, usage, nil
+}
+
+// shortWait is how long a busy provider asks to be left alone, when that's soon
+// enough to wait for. Free plans count tokens by the minute.
+func shortWait(res *httpclient.Response) (time.Duration, bool) {
+	if res.Status != http.StatusTooManyRequests {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(res.Header.Get("Retry-After"), 64)
+	if err != nil || seconds < 0 || seconds > 25 {
+		return 0, false
+	}
+
+	return time.Duration(seconds*float64(time.Second)) + 200*time.Millisecond, true
 }
 
 func (o *OpenAI) Parse(ctx context.Context, doc Document) (models.Resume, ai.Usage, error) {
