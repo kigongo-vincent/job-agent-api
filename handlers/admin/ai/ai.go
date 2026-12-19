@@ -249,6 +249,14 @@ func Update(r *web.Request) *web.Response {
 	if form.Model != nil {
 		values["model"] = optional(*form.Model)
 	}
+	// Anthropic has one fixed link; a link or model left over from another
+	// provider would send its requests to the wrong place.
+	if deref(form.Provider) == "anthropic" {
+		values["base_url"] = nil
+		if !strings.HasPrefix(deref(form.Model), "claude-") {
+			values["model"] = nil
+		}
+	}
 	if form.PriceInput != nil {
 		values["price_input_micros"] = int64(*form.PriceInput * 1e6)
 	}
