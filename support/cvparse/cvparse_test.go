@@ -86,16 +86,16 @@ func TestTheModelsAnswerIsCleanedUp(t *testing.T) {
 	)
 	p.Skills = append(p.Skills,
 		struct {
-			Name  string `json:"name"`
-			Years int    `json:"years"`
+			Name  string  `json:"name"`
+			Years float64 `json:"years"`
 		}{"Go", 3},
 		struct {
-			Name  string `json:"name"`
-			Years int    `json:"years"`
+			Name  string  `json:"name"`
+			Years float64 `json:"years"`
 		}{"go", 0},
 		struct {
-			Name  string `json:"name"`
-			Years int    `json:"years"`
+			Name  string  `json:"name"`
+			Years float64 `json:"years"`
 		}{"Docker", 0},
 	)
 	p.Experience = append(p.Experience, struct {

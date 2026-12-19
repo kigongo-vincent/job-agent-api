@@ -46,7 +46,17 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
+// maxAnswer leaves room for a long CV. Providers fall back to a much lower
+// limit when none is sent (3,072 on Groq), and a model's reasoning counts too.
+const maxAnswer = 8000
+
 func (o *OpenAI) chat(ctx context.Context, body map[string]any) (chatResponse, ai.Usage, error) {
+	if _, set := body["max_tokens"]; !set {
+		body["max_tokens"] = maxAnswer
+	}
+	if strings.Contains(o.Model, "gpt-oss") {
+		body["reasoning_effort"] = "low"
+	}
 	req := httpclient.AcceptJSON().JSON(body).Timeout(2 * time.Minute)
 	if o.APIKey != "" {
 		req = req.Token(o.APIKey)
@@ -127,6 +137,9 @@ func pdfText(data []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cvparse: opening the PDF: %w", err)
 	}
+	if text := pdfRows(r); text != "" {
+		return text, nil
+	}
 	plain, err := r.GetPlainText()
 	if err != nil {
 		return "", fmt.Errorf("cvparse: reading the PDF: %w", err)
@@ -140,6 +153,31 @@ func pdfText(data []byte) (string, error) {
 	}
 
 	return string(text), nil
+}
+
+// pdfRows reads the text line by line as it appears on the page, keeping names,
+// numbers and table rows whole; GetPlainText breaks them wherever the PDF
+// changes spacing. It returns "" when any page can't be read this way.
+func pdfRows(r *pdf.Reader) string {
+	var text strings.Builder
+	for i := range r.NumPage() {
+		page := r.Page(i + 1)
+		if page.V.IsNull() {
+			continue
+		}
+		rows, err := page.GetTextByRow()
+		if err != nil {
+			return ""
+		}
+		for _, row := range rows {
+			for _, word := range row.Content {
+				text.WriteString(word.S)
+			}
+			text.WriteByte('\n')
+		}
+	}
+
+	return strings.TrimSpace(text.String())
 }
 
 // Write answers a writing task in plain text.

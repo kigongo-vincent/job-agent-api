@@ -108,8 +108,8 @@ type parsed struct {
 		URL   string `json:"url"`
 	} `json:"links"`
 	Skills []struct {
-		Name  string `json:"name"`
-		Years int    `json:"years"`
+		Name  string  `json:"name"`
+		Years float64 `json:"years"`
 	} `json:"skills"`
 	Experience []struct {
 		Title      string   `json:"title"`
@@ -213,8 +213,8 @@ func (p parsed) resume() models.Resume {
 		}
 		seen[strings.ToLower(name)] = true
 		skill := models.Skill{Name: name}
-		if s.Years > 0 && s.Years < 60 {
-			skill.Years = new(s.Years)
+		if years := int(s.Years); years > 0 && years < 60 {
+			skill.Years = new(years)
 		}
 		r.Skills = append(r.Skills, skill)
 	}

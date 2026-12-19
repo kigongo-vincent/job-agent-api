@@ -34,6 +34,7 @@ import (
 	"app/handlers/checklistitems"
 	"app/handlers/coverletterfiles"
 	"app/handlers/coverletters"
+	"app/handlers/cvreadings"
 	"app/handlers/documentdrivecopies"
 	"app/handlers/documentrestores"
 	"app/handlers/documents"
@@ -120,6 +121,7 @@ func API(route *routing.Router, cfg *config.Config) {
 
 		route.Get("/profile", profile.Show)
 		route.Put("/profile", profile.Update)
+		route.Post("/profile/cv-reading", cvreadings.Store)
 		route.Get("/preferences", preferences.Show)
 		route.Put("/preferences", preferences.Update)
 

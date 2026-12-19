@@ -95,3 +95,26 @@ func TestFinishedUsersCantReplaceTheirOnboardingCV(t *testing.T) {
 	}
 	client.AssertDatabaseMissing("documents", map[string]any{"user_id": user.ID, "kind": "cv"})
 }
+
+func TestReadingTheCVAgainFillsGapsWithoutSaving(t *testing.T) {
+	client, _ := onboardedUser(t, laraveltest.FakeDisk("local"))
+	client.PostJSON("/api/v1/profile/cv-reading", nil).AssertConflict().AssertJSONPath("error.code", "no_cv")
+
+	before := client.GetJSON("/api/v1/profile").AssertOK().JSON[models.Resume]()
+	client.Upload("/api/v1/documents", map[string][]string{"kind": {"cv"}}, webtest.File{Field: "file", Name: "cv.pdf", Content: pdf}).AssertCreated()
+	parser := &fakeParser{resume: models.Resume{
+		FullName: "SOMEONE ELSE", City: "Entebbe", Skills: []models.Skill{{Name: "Django"}},
+		Experience: []models.Experience{{ID: "exp_1", Title: "Full stack developer", Company: "Tek Juice", Start: "2024-11"}},
+	}}
+	services.From(client.Context()).CV = parser
+
+	client.PostJSON("/api/v1/profile/cv-reading", nil).AssertOK().
+		AssertJSONPath("fullName", before.FullName).
+		AssertJSONPath("city", "Entebbe").
+		AssertJSONPath("experience.0.company", "Tek Juice").
+		AssertJSONCount("skills", 1+len(before.Skills))
+	client.GetJSON("/api/v1/profile").AssertOK().AssertJSONPath("city", before.City)
+
+	parser.err = errors.New("cut off")
+	client.PostJSON("/api/v1/profile/cv-reading", nil).AssertStatus(502).AssertJSONPath("error.code", "cv_failed")
+}

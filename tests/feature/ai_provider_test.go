@@ -73,8 +73,8 @@ func TestAdminsManageSecretsWithoutSeeingThem(t *testing.T) {
 
 func TestCompatibleProvidersReadCVsAsText(t *testing.T) {
 	client, _ := onboardedUser(t)
-	httpclienttest.New(client).Respond("api.groq.test/*", httpclienttest.JSON(chatAnswer(
-		"```json\n{\"fullName\":\"Amina Nakato\",\"headline\":\"Backend Engineer\",\"email\":\"\",\"phone\":\"\",\"city\":\"Kampala\",\"countryCode\":\"UG\",\"summary\":\"\",\"links\":[],\"skills\":[{\"name\":\"Go\",\"years\":4}],\"experience\":[],\"education\":[]}\n```",
+	groq := httpclienttest.New(client).Respond("api.groq.test/*", httpclienttest.JSON(chatAnswer(
+		"```json\n{\"fullName\":\"Amina Nakato\",\"headline\":\"Backend Engineer\",\"email\":\"\",\"phone\":\"\",\"city\":\"Kampala\",\"countryCode\":\"UG\",\"summary\":\"\",\"links\":[],\"skills\":[{\"name\":\"Go\",\"years\":4.5}],\"experience\":[],\"education\":[]}\n```",
 	)))
 	parser := &cvparse.OpenAI{BaseURL: "https://api.groq.test/openai/v1", Model: "llama-3.3-70b", Price: &ai.Price{Input: 0.59, Output: 0.79}}
 
@@ -85,4 +85,6 @@ func TestCompatibleProvidersReadCVsAsText(t *testing.T) {
 	if ai.CostMicros(usage) != 669_000 {
 		t.Fatalf("cost=%d", ai.CostMicros(usage))
 	}
+	// Without a limit, some providers cut a long CV's answer off.
+	groq.AssertSent(func(r *httpclienttest.Request) bool { return strings.Contains(string(r.Body), `"max_tokens":8000`) })
 }
