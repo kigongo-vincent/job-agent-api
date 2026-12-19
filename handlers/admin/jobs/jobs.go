@@ -2,6 +2,7 @@
 package jobs
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -121,8 +122,16 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	rewritten := posting.Summary != form.Summary || !slices.Equal(posting.Requirements.V, clean(form.Requirements)) ||
+		!slices.Equal(posting.Responsibilities.V, clean(form.Responsibilities)) || !slices.Equal(posting.Benefits.V, clean(form.Benefits))
 	if err := model.Update(r, &posting, form.values()); err != nil {
 		return web.Fail(err)
+	}
+	// What the admin wrote replaces the advert the crawler saved.
+	if rewritten {
+		if _, err := model.Query[models.JobPostingBody]().WhereEq("id", posting.ID).Delete(r); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return respond(r, posting, 200)

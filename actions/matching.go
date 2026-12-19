@@ -14,6 +14,7 @@ import (
 
 	"app/models"
 	"app/support/markets"
+	"app/support/skills"
 )
 
 // MatchWindow is how far back postings are matched against a user.
@@ -29,19 +30,36 @@ func MatchJobs(ctx context.Context, user *models.User, w *models.Workspace) (int
 		return 0, fmt.Errorf("loading postings to match: %w", err)
 	}
 
+	_, err = scorePostings(ctx, user, w, postings)
+
+	return len(postings), err
+}
+
+// scorePostings stores how well each posting fits the user, in bulk, and
+// returns how many are good matches.
+func scorePostings(ctx context.Context, user *models.User, w *models.Workspace, postings []models.JobPosting) (int, error) {
 	profile := newFitProfile(w.ResumeOr(user), w.MarketOr(), w.SearchOr())
-	for _, posting := range postings {
+	good := 0
+	matches := make([]models.JobMatch, len(postings))
+	for i, posting := range postings {
 		fit := profile.score(posting)
-		_, _, err := model.UpdateOrCreate[models.JobMatch](ctx,
-			db.Values{"user_id": user.ID, "job_posting_id": posting.ID},
-			db.Values{"score": fit.Score, "matched": db.NewJSON(fit.Matched), "missing": db.NewJSON(fit.Missing), "rationale": fit.Rationale},
-		)
-		if err != nil {
-			return 0, fmt.Errorf("storing match for posting %s: %w", posting.ID, err)
+		if fit.Score >= GoodMatch {
+			good++
+		}
+		matches[i] = models.JobMatch{
+			UserID: user.ID, JobPostingID: posting.ID, Score: fit.Score,
+			Matched: db.NewJSON(fit.Matched), Missing: db.NewJSON(fit.Missing), Rationale: fit.Rationale,
+		}
+	}
+	// One order for every writer, so two crawls never wait on each other's rows.
+	slices.SortFunc(matches, func(a, b models.JobMatch) int { return strings.Compare(a.JobPostingID, b.JobPostingID) })
+	for batch := range slices.Chunk(matches, 500) {
+		if _, err := model.Upsert(ctx, batch, []string{"user_id", "job_posting_id"}, "score", "matched", "missing", "rationale"); err != nil {
+			return good, fmt.Errorf("storing matches: %w", err)
 		}
 	}
 
-	return len(postings), nil
+	return good, nil
 }
 
 type fit struct {
@@ -62,7 +80,7 @@ type fitProfile struct {
 func newFitProfile(resume models.Resume, market models.Market, search models.Search) fitProfile {
 	p := fitProfile{market: market, modes: search.WorkModes}
 	for _, skill := range resume.Skills {
-		p.skills = append(p.skills, strings.ToLower(skill.Name))
+		p.skills = append(p.skills, skillKey(skill.Name))
 	}
 	for _, title := range append(slices.Clone(search.Titles), resume.Headline) {
 		if title = strings.ToLower(strings.TrimSpace(title)); title != "" {
@@ -76,11 +94,14 @@ func newFitProfile(resume models.Resume, market models.Market, search models.Sea
 	return p
 }
 
+// skillKey is the same for every spelling of a skill.
+func skillKey(name string) string { return strings.ToLower(skills.Canonical(name)) }
+
 // score weighs skills most, then the title, then where and how the work happens.
 func (p fitProfile) score(posting models.JobPosting) fit {
 	result := fit{Matched: []string{}, Missing: []string{}}
 	for _, skill := range posting.Skills.V {
-		if slices.Contains(p.skills, strings.ToLower(skill)) {
+		if slices.Contains(p.skills, skillKey(skill)) {
 			result.Matched = append(result.Matched, skill)
 		} else {
 			result.Missing = append(result.Missing, skill)
@@ -170,7 +191,20 @@ func sentence(parts []string) string {
 // MatchPosting scores one posting for every onboarded user, so a job added by
 // hand shows up in their lists without waiting for them to edit their profile.
 func MatchPosting(ctx context.Context, posting models.JobPosting) error {
-	users, err := model.Query[models.User]().WhereNotNull("onboarded_at").WhereNe("role", models.RoleAdmin).Get(ctx)
+	return matchEveryone(ctx, []models.JobPosting{posting}, nil)
+}
+
+// matchEveryone scores postings for every onboarded user. Then, if given, is
+// told how many fit each one.
+func matchEveryone(ctx context.Context, postings []models.JobPosting, then func(user models.User, good int)) error {
+	if len(postings) == 0 {
+		return nil
+	}
+	users, err := model.Query[models.User]().
+		WhereNotNull("onboarded_at").
+		WhereNull("suspended_at").
+		WhereNe("role", models.RoleAdmin).
+		Get(ctx)
 	if err != nil {
 		return fmt.Errorf("loading users to match: %w", err)
 	}
@@ -179,13 +213,12 @@ func MatchPosting(ctx context.Context, posting models.JobPosting) error {
 		if err != nil {
 			return err
 		}
-		fit := newFitProfile(w.ResumeOr(&user), w.MarketOr(), w.SearchOr()).score(posting)
-		_, _, err = model.UpdateOrCreate[models.JobMatch](ctx,
-			db.Values{"user_id": user.ID, "job_posting_id": posting.ID},
-			db.Values{"score": fit.Score, "matched": db.NewJSON(fit.Matched), "missing": db.NewJSON(fit.Missing), "rationale": fit.Rationale},
-		)
+		good, err := scorePostings(ctx, &user, w, postings)
 		if err != nil {
-			return fmt.Errorf("storing match for posting %s: %w", posting.ID, err)
+			return err
+		}
+		if then != nil {
+			then(user, good)
 		}
 	}
 
@@ -195,50 +228,21 @@ func MatchPosting(ctx context.Context, posting models.JobPosting) error {
 // GoodMatch is the score from which a new job is worth telling the user about.
 const GoodMatch = 60
 
-// MatchNewJobs scores freshly crawled jobs for everyone who has finished
-// onboarding, and tells each user how many good ones turned up.
-func MatchNewJobs(ctx context.Context, source string) error {
-	users, err := model.Query[models.User]().
-		WhereNotNull("onboarded_at").
-		WhereNull("suspended_at").
-		Get(ctx)
-	if err != nil {
-		return fmt.Errorf("loading users to match: %w", err)
+// MatchNewJobs scores what a crawl saved, and tells each user how many of the
+// new jobs fit them.
+func MatchNewJobs(ctx context.Context, source string, saved Saved) error {
+	if err := matchEveryone(ctx, saved.Updated, nil); err != nil {
+		return err
 	}
 
-	for _, user := range users {
-		if user.IsAdmin() {
-			continue
-		}
+	return matchEveryone(ctx, saved.New, func(user models.User, good int) {
 		task := StartActivity(ctx, user.ID, models.ActivityFind, "Looking for new jobs", "Checked "+source+" for roles you want")
-		before, err := goodMatches(ctx, user.ID)
-		if err != nil {
-			task.Fail("Couldn't load your matches")
-			return err
-		}
-		workspace, err := WorkspaceOf(ctx, &user)
-		if err != nil {
-			task.Fail("Couldn't load your profile")
-			return err
-		}
-		task.Step("Scoring the new jobs against your profile")
-		if _, err := MatchJobs(ctx, &user, workspace); err != nil {
-			task.Fail("Couldn't score the new jobs")
-			return err
-		}
-		after, err := goodMatches(ctx, user.ID)
-		if err != nil {
-			task.Fail("Couldn't load your matches")
-			return err
-		}
-		if found := after - before; found > 0 {
-			task.Done("Found " + plural(found, "new job") + " that fit you")
+		if good > 0 {
+			task.Done("Found " + plural(good, "new job") + " that fit you")
 		} else {
 			task.Done("Nothing new that fits you this time")
 		}
-	}
-
-	return nil
+	})
 }
 
 func goodMatches(ctx context.Context, userID int64) (int, error) {

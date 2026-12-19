@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +19,7 @@ import (
 	"app/models"
 	"app/support/apierror"
 	"app/support/jobfeeds"
+	"app/support/jobpost"
 )
 
 var (
@@ -206,11 +209,8 @@ func RunCrawl(ctx context.Context, runID string) error {
 	if err := c.save(db.Values{"status": models.CrawlSucceeded, "finished_at": now}); err != nil {
 		return err
 	}
-	if run.Imported == 0 {
-		return nil
-	}
 
-	return MatchNewJobs(ctx, run.Source)
+	return nil
 }
 
 var errCancelled = errors.New("crawl cancelled")
@@ -238,48 +238,134 @@ func (c *crawl) perform(feed jobfeeds.Feed) error {
 		return err
 	}
 
-	listings, err := feed(c.ctx, titles)
-	if err != nil && len(listings) == 0 {
+	words := titleWords(titles)
+	scope := crawlScope(titles)
+	visit, trip, err := c.visit(titles, words, scope)
+	if err != nil {
 		return err
 	}
-	if err != nil {
-		c.log("Some requests failed: "+err.Error(), "warn")
+	listings, readErr := feed(c.ctx, visit)
+	if readErr != nil && len(listings) == 0 {
+		return readErr
 	}
-	words := titleWords(titles)
+	if readErr != nil {
+		c.log("Some requests failed: "+readErr.Error(), "warn")
+	}
 	var fitting []jobfeeds.Listing
 	seen := map[string]bool{}
 	for _, listing := range listings {
-		if !seen[listing.ExternalID] && fits(listing.Title, words) {
+		if !seen[listing.ExternalID] && trip.follows(listing.ExternalID, listing.Title) {
 			seen[listing.ExternalID] = true
 			fitting = append(fitting, listing)
 		}
 	}
-	c.log(fmt.Sprintf("Read %s; %d fit the roles", plural(len(listings), "listing"), len(fitting)))
-	if err := c.save(db.Values{"found": len(fitting)}); err != nil {
+	if len(listings) == 0 && visit.Unchanged() > 0 {
+		c.log("Nothing on the board has changed since the last run")
+	} else {
+		c.log(fmt.Sprintf("Read %s; %d fit the roles", plural(len(listings), "listing"), len(fitting)))
+	}
+	if len(trip.passed) > 0 {
+		c.log(fmt.Sprintf("Skipped %s already saved", plural(len(trip.passed), "job")))
+	}
+	if err := c.save(db.Values{"found": len(fitting) + len(trip.passed)}); err != nil {
 		return err
 	}
 
-	for i, listing := range fitting {
-		if i%5 == 0 {
-			if err := c.checkCancelled(); err != nil {
-				return err
-			}
+	var saved Saved
+	for batch := range slices.Chunk(fitting, savedBatch) {
+		if err := c.checkCancelled(); err != nil {
+			return errors.Join(err, MatchNewJobs(c.ctx, c.run.Source, saved))
 		}
-		created, err := importListing(c.ctx, listing)
+		done, err := SaveListings(c.ctx, c.run.Source, batch)
 		if err != nil {
 			return err
 		}
-		if !created {
-			continue
+		saved.New = append(saved.New, done.New...)
+		saved.Updated = append(saved.Updated, done.Updated...)
+		for _, posting := range done.New {
+			c.log("New: "+posting.Title, "success")
 		}
-		c.run.Imported++
-		c.log("New: "+listing.Title+" · "+listing.Company, "success")
+		c.run.Imported = len(saved.New)
 		if err := c.save(db.Values{"imported": c.run.Imported}); err != nil {
 			return err
 		}
 	}
+	if len(saved.Updated) > 0 {
+		c.log("Refreshed " + plural(len(saved.Updated), "job") + " whose advert changed")
+	}
+	if err := MatchNewJobs(c.ctx, c.run.Source, saved); err != nil {
+		return err
+	}
 
-	return nil
+	// Only a complete crawl counts as having seen the board.
+	if pages := visit.Seen(); readErr == nil && len(pages) > 0 {
+		last := models.CrawlerVisit{ID: c.run.Source, Scope: scope, Pages: db.NewJSON(pages)}
+		_, err = model.Upsert(c.ctx, []models.CrawlerVisit{last}, []string{"id"}, "scope", "pages")
+	}
+
+	return err
+}
+
+// trip is what Njia already has from a board and what it's looking for there.
+type trip struct {
+	words []string
+	// saved holds every posting from the board, true if it was read by this
+	// version of the parser.
+	saved map[string]bool
+	// passed holds the saved postings whose pages weren't opened again.
+	passed map[string]bool
+}
+
+// follows reports whether a listing matters: it fits a role someone wants, or
+// it's already saved and should stay up to date.
+func (t trip) follows(id, title string) bool {
+	_, saved := t.saved[id]
+
+	return saved || fits(title, t.words)
+}
+
+// opens reports whether a page board should open a job. Pages already read
+// aren't opened again.
+func (t trip) opens(id, title string) bool {
+	if t.saved[id] {
+		t.passed[id] = true
+		return false
+	}
+
+	return t.follows(id, title)
+}
+
+// visit prepares a trip to the board.
+func (c *crawl) visit(titles, words []string, scope string) (*jobfeeds.Visit, trip, error) {
+	t := trip{words: words, saved: map[string]bool{}, passed: map[string]bool{}}
+	rows, err := db.Table("job_postings").Select("id", "external_id", "content_hash").
+		WhereEq("source", c.run.Source).WhereNotNull("external_id").Get[savedPosting](c.ctx)
+	if err != nil {
+		return nil, t, err
+	}
+	for _, row := range rows {
+		t.saved[row.ExternalID] = readByThisParser(row.ContentHash)
+	}
+	visit := &jobfeeds.Visit{Terms: titles, Delay: jobfeeds.PoliteDelay, Wants: t.opens}
+
+	last, err := model.Query[models.CrawlerVisit]().WhereEq("id", c.run.Source).First(c.ctx)
+	if err != nil && !db.IsNotFound(err) {
+		return nil, t, err
+	}
+	if err == nil && last.Scope == scope {
+		visit.Last = last.Pages.V
+	}
+
+	return visit, t, nil
+}
+
+// crawlScope changes with the roles searched for and with how adverts are read.
+// Either means a board must be read in full again, changed or not.
+func crawlScope(titles []string) string {
+	titles = slices.Sorted(slices.Values(titles))
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.Join(titles, "\n"))))
+
+	return jobpost.Version + ":" + hex.EncodeToString(sum[:])
 }
 
 func (c *crawl) checkCancelled() error {

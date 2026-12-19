@@ -5,6 +5,8 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+
+	"app/support/jobpost"
 )
 
 // Company is an employer, shared by every user's job list.
@@ -49,10 +51,24 @@ type JobPosting struct {
 	Flags            db.JSON[[]string]           `json:"flags"`
 	Questions        db.JSON[[]DraftQuestion]    `json:"-"`
 	Documents        db.JSON[[]RequiredDocument] `json:"-"`
-	CreatedAt        time.Time                   `json:"created_at"`
-	UpdatedAt        time.Time                   `json:"updated_at"`
+	// ContentHash is what the board published when the posting was last saved.
+	ContentHash *string `json:"-"`
+	// Fingerprint is the same for one role posted on several boards.
+	Fingerprint *string   `json:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 
 	Company *Company `json:"company,omitzero" model:"belongs_to"`
+}
+
+// JobPostingBody is the whole advert, kept apart from its posting because only
+// the job's own page needs it. It shares the posting's ID.
+type JobPostingBody struct {
+	model.Model
+	ID        string                     `json:"id"`
+	Sections  db.JSON[[]jobpost.Section] `json:"sections"`
+	CreatedAt time.Time                  `json:"created_at"`
+	UpdatedAt time.Time                  `json:"updated_at"`
 }
 
 // RequiredDocument is a kind of document a posting asks applicants for.

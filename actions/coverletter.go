@@ -19,6 +19,7 @@ import (
 	"app/services"
 	"app/support/ai"
 	"app/support/apierror"
+	"app/support/jobpost"
 	"app/support/letterpdf"
 )
 
@@ -220,8 +221,12 @@ func writeWithAI(ctx context.Context, writer Writer, resume models.Resume, appli
 	fmt.Fprintf(&job, "Role: %s\nCompany: %s\n", application.Title, application.Company)
 	if posting != nil {
 		fmt.Fprintf(&job, "Location: %s\n", posting.Location)
-		if posting.Summary != "" {
-			fmt.Fprintf(&job, "\nDescription:\n%s\n", truncate(posting.Summary, 4000))
+		advert, err := AdvertOf(ctx, posting.ID)
+		if err != nil {
+			return "", ai.Usage{}, err
+		}
+		if text := cmp.Or(jobpost.Text(advert), posting.Summary); text != "" {
+			fmt.Fprintf(&job, "\nDescription:\n%s\n", truncate(text, 6000))
 		}
 		for _, list := range []struct {
 			title string
@@ -337,7 +342,8 @@ func matchingSkills(r models.Resume, posting *models.JobPosting) []string {
 	wanted := strings.ToLower(posting.Title + " " + posting.Summary + " " + strings.Join(posting.Skills.V, " ") + " " + strings.Join(posting.Requirements.V, " "))
 	var matched []string
 	for _, s := range r.Skills {
-		if s.Name != "" && strings.Contains(wanted, strings.ToLower(s.Name)) {
+		named := slices.ContainsFunc(posting.Skills.V, func(skill string) bool { return skillKey(skill) == skillKey(s.Name) })
+		if s.Name != "" && (named || strings.Contains(wanted, strings.ToLower(s.Name))) {
 			matched = append(matched, s.Name)
 		}
 		if len(matched) == 4 {

@@ -5,6 +5,8 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
+
+	"app/support/jobfeeds"
 )
 
 // CrawlerSettings is the single row of switches admins use to steer the job
@@ -54,6 +56,17 @@ type CrawlerRun struct {
 	FinishedAt *time.Time                `json:"finishedAt"`
 	CreatedAt  time.Time                 `json:"createdAt"`
 	UpdatedAt  time.Time                 `json:"updatedAt"`
+}
+
+// CrawlerVisit is how a board looked on its last complete crawl, so the next one
+// can skip what hasn't changed. Scope is what that crawl was looking for.
+type CrawlerVisit struct {
+	model.Model
+	ID        string                            `json:"id"`
+	Scope     string                            `json:"scope"`
+	Pages     db.JSON[map[string]jobfeeds.Page] `json:"pages"`
+	CreatedAt time.Time                         `json:"created_at"`
+	UpdatedAt time.Time                         `json:"updated_at"`
 }
 
 // CrawlerLogLine is one line of a run's live log.

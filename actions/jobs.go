@@ -4,9 +4,11 @@ import (
 	"context"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
 	"app/models"
+	"app/support/jobpost"
 )
 
 // Job is a posting as one user sees it: the posting plus how well it fits them.
@@ -34,7 +36,12 @@ type Job struct {
 // JobDetail is the full posting, shown when the user opens a job.
 type JobDetail struct {
 	Job
-	Summary          string         `json:"summary"`
+	Summary string `json:"summary"`
+	// Sections is the whole advert; empty for jobs added by hand.
+	Sections []jobpost.Section `json:"sections"`
+	// URL is the advert on the site it was found on, which some boards require
+	// a link back to.
+	URL              *string        `json:"url"`
 	Responsibilities []string       `json:"responsibilities"`
 	Requirements     []string       `json:"requirements"`
 	Benefits         []string       `json:"benefits"`
@@ -102,8 +109,15 @@ func JobDetailOf(ctx context.Context, user *models.User, match models.JobMatch) 
 		return JobDetail{}, err
 	}
 
+	sections, err := AdvertOf(ctx, posting.ID)
+	if err != nil {
+		return JobDetail{}, err
+	}
+
 	return JobDetail{
 		Job:              JobOf(match),
+		Sections:         sections,
+		URL:              posting.ApplyURL,
 		Summary:          posting.Summary,
 		Responsibilities: orEmpty(posting.Responsibilities.V),
 		Requirements:     orEmpty(posting.Requirements.V),
@@ -122,6 +136,16 @@ func JobDetailOf(ctx context.Context, user *models.User, match models.JobMatch) 
 			OpenRoles:    int(openRoles),
 		},
 	}, nil
+}
+
+// AdvertOf is a posting's whole advert, empty when only a summary was saved.
+func AdvertOf(ctx context.Context, postingID string) ([]jobpost.Section, error) {
+	body, err := model.Query[models.JobPostingBody]().WhereEq("id", postingID).First(ctx)
+	if err != nil && !db.IsNotFound(err) {
+		return nil, err
+	}
+
+	return orEmpty(body.Sections.V), nil
 }
 
 func orEmpty[T any](items []T) []T {

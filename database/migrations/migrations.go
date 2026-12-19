@@ -27,4 +27,5 @@ var All = []db.Migration{
 	{Name: "2026_12_18_000017_add_send_at_to_applications_table", Run: addSendAtToApplicationsTable},
 	{Name: "2026_12_18_000018_create_agent_activities_table", Run: createAgentActivitiesTable},
 	{Name: "2026_12_19_000019_add_google_off_to_users_table", Run: addGoogleOffToUsersTable},
+	{Name: "2026_12_19_000020_store_whole_postings", Run: storeWholePostings},
 }

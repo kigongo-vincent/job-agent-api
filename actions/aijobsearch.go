@@ -98,24 +98,26 @@ func SearchJobsWithAI(ctx context.Context, user *models.User) (int, error) {
 		task.Fail("Couldn't load your matches")
 		return 0, err
 	}
-	added := 0
+	var listings []jobfeeds.Listing
 	for _, f := range found {
 		fresh, err := isNewPosting(ctx, f)
 		if err != nil {
 			task.Fail("Couldn't save what it found")
-			return added, err
+			return 0, err
 		}
-		if !fresh {
-			continue
+		if fresh {
+			listings = append(listings, listingOf(ctx, f))
 		}
-		created, err := importListing(ctx, listingOf(ctx, f))
-		if err != nil {
-			task.Fail("Couldn't save what it found")
-			return added, err
-		}
-		if created {
-			added++
-		}
+	}
+	saved, err := SaveListings(ctx, AISearchSource, listings)
+	added := len(saved.New)
+	if err != nil {
+		task.Fail("Couldn't save what it found")
+		return added, err
+	}
+	if err := matchEveryone(ctx, append(saved.New, saved.Updated...), nil); err != nil {
+		task.Fail("Couldn't score the new jobs")
+		return added, err
 	}
 
 	task.Step("Scoring them against your profile")
@@ -172,7 +174,7 @@ func listingOf(ctx context.Context, f jobsearch.Found) jobfeeds.Listing {
 		WorkMode:   f.WorkMode,
 		Salary:     f.Salary,
 		URL:        f.URL,
-		Summary:    f.Summary,
+		Body:       f.Summary,
 		PostedAt:   posted,
 	}
 }

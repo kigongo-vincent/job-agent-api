@@ -184,7 +184,7 @@ func TestArbeitnowKeepsRemoteRolesOnly(t *testing.T) {
 		map[string]any{"slug": "go-dev", "company_name": "Berlin Co", "title": "Software Engineer (Go)", "remote": true, "url": "https://arbeitnow.com/go-dev", "created_at": 1797566142},
 		map[string]any{"slug": "office-dev", "company_name": "Berlin Co", "title": "Software Engineer", "remote": false, "url": "https://arbeitnow.com/office-dev", "created_at": 1797566142},
 	}}))
-	listings, err := jobfeeds.Arbeitnow(client.Context(), nil)
+	listings, err := jobfeeds.Arbeitnow(client.Context(), &jobfeeds.Visit{})
 	if err != nil || len(listings) != 1 || listings[0].ExternalID != "go-dev" {
 		t.Fatalf("listings=%+v err=%v", listings, err)
 	}

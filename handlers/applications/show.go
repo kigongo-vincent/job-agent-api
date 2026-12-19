@@ -7,7 +7,9 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
+	"app/support/jobpost"
 )
 
 // Detail is everything about one application: where it stands, how it got
@@ -40,6 +42,8 @@ type Job struct {
 	PostedAt time.Time  `json:"postedAt"`
 	Summary  string     `json:"summary"`
 	Skills   []string   `json:"skills"`
+	// Sections is the whole advert; empty for jobs added by hand.
+	Sections []jobpost.Section `json:"sections"`
 }
 
 type Email struct {
@@ -93,9 +97,13 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 		if err == nil {
+			sections, err := actions.AdvertOf(r, posting.ID)
+			if err != nil {
+				return web.Fail(err)
+			}
 			d.Job = &Job{
 				ID: posting.ID, Location: posting.Location, WorkMode: posting.WorkMode, Salary: posting.Salary, Source: posting.Source,
-				ApplyURL: posting.ApplyURL, Deadline: posting.Deadline, PostedAt: posting.PostedAt, Summary: posting.Summary, Skills: posting.Skills.V,
+				ApplyURL: posting.ApplyURL, Deadline: posting.Deadline, PostedAt: posting.PostedAt, Summary: posting.Summary, Sections: sections, Skills: posting.Skills.V,
 			}
 		}
 	}
