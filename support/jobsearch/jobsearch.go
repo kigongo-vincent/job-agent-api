@@ -1,4 +1,4 @@
-// Package jobsearch asks Claude to search the web for open jobs that fit
+// Package jobsearch asks an AI model to search the web for open jobs that fit
 // someone's search, to add to what the crawler finds.
 package jobsearch
 
@@ -31,7 +31,7 @@ type Brief struct {
 	WorkModes   []string
 }
 
-// Found is one posting Claude found. URL is the page it read the posting on.
+// Found is one posting the model found. URL is the page it read the posting on.
 type Found struct {
 	Title    string `json:"title"`
 	Company  string `json:"company"`
@@ -166,11 +166,11 @@ var jsonArray = regexp.MustCompile(`(?s)\[.*\]`)
 func Parse(text string) ([]Found, error) {
 	raw := jsonArray.FindString(text)
 	if raw == "" {
-		return nil, errors.New("jobsearch: no list in claude's answer")
+		return nil, errors.New("jobsearch: no list in the model's answer")
 	}
 	var items []Found
 	if err := json.Unmarshal([]byte(raw), &items); err != nil {
-		return nil, fmt.Errorf("jobsearch: reading claude's answer: %w", err)
+		return nil, fmt.Errorf("jobsearch: reading the model's answer: %w", err)
 	}
 	var found []Found
 	seen := map[string]bool{}

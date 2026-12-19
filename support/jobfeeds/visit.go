@@ -186,3 +186,12 @@ func (v *Visit) open(ctx context.Context, links []link, read func(page string, l
 
 	return listings, nil
 }
+
+// openAfter is open for a board whose other lists failed with err: what could
+// be read still counts, and the error is reported with it.
+func (v *Visit) openAfter(failed error) func(context.Context, []link, func(string, link) (Listing, bool)) ([]Listing, error) {
+	return func(ctx context.Context, links []link, read func(string, link) (Listing, bool)) ([]Listing, error) {
+		listings, err := v.open(ctx, links, read)
+		return listings, errors.Join(failed, err)
+	}
+}

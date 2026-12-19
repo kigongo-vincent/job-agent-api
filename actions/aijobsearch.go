@@ -13,6 +13,7 @@ import (
 
 	"app/models"
 	"app/services"
+	"app/support/ai"
 	"app/support/jobfeeds"
 	"app/support/jobsearch"
 	"app/support/markets"
@@ -24,8 +25,8 @@ const AIJobSearch = "job_search"
 // AISearchSource names postings the web search found.
 const AISearchSource = "AI web search"
 
-// jobFinder is the web search for the provider admins chose. Only Anthropic's
-// API can search the web.
+// jobFinder is the web search for the provider admins chose: Anthropic's API, or
+// an OpenAI-compatible one that can search the web.
 func jobFinder(ctx context.Context) (jobsearch.Finder, error) {
 	if f := services.From(ctx).JobSearch; f != nil {
 		return f, nil
@@ -35,7 +36,20 @@ func jobFinder(ctx context.Context) (jobsearch.Finder, error) {
 		return nil, err
 	}
 	if settings.Provider == ProviderOpenAI {
-		return nil, jobsearch.ErrUnsupported
+		link, name := deref(settings.BaseURL), deref(settings.ModelName)
+		if !jobsearch.CanSearch(link) {
+			return nil, jobsearch.ErrUnsupported
+		}
+		key, err := Secret(ctx, SecretAIKey)
+		if err != nil {
+			return nil, err
+		}
+		if key == "" || name == "" {
+			return nil, ErrAINotSetUp
+		}
+		return &jobsearch.Chat{BaseURL: link, APIKey: key, Model: name, Price: &ai.Price{
+			Input: float64(settings.PriceInputMicros) / 1e6, Output: float64(settings.PriceOutputMicros) / 1e6,
+		}}, nil
 	}
 	key, err := Secret(ctx, SecretAnthropicKey)
 	if err != nil {
@@ -48,7 +62,7 @@ func jobFinder(ctx context.Context) (jobsearch.Finder, error) {
 	return jobsearch.NewClaude(key, deref(settings.ModelName), deref(settings.BaseURL)), nil
 }
 
-// SearchJobsWithAI has Claude search the web for jobs that fit the user's
+// SearchJobsWithAI has the AI search the web for jobs that fit the user's
 // search, adds the new ones to everyone's pool and rescores the user's
 // matches. It returns how many postings were new. Not being allowed to (AI
 // off, allowance used) is recorded on the activity and isn't an error.
@@ -73,7 +87,7 @@ func SearchJobsWithAI(ctx context.Context, user *models.User) (int, error) {
 	}
 	finder, err := jobFinder(ctx)
 	if errors.Is(err, ErrAINotSetUp) || errors.Is(err, jobsearch.ErrUnsupported) {
-		task.Fail("Web search needs an Anthropic API key in Admin → AI")
+		task.Fail("Web search isn't set up, so only the job boards were checked")
 		return 0, nil
 	}
 	if err != nil {
@@ -88,6 +102,10 @@ func SearchJobsWithAI(ctx context.Context, user *models.User) (int, error) {
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "The web job search failed.", "error", err)
+		if errors.Is(err, jobsearch.ErrBusy) {
+			task.Fail("The AI service is at its limit right now; try again later")
+			return 0, nil
+		}
 		task.Fail("The web search didn't work this time")
 		return 0, nil
 	}
@@ -236,6 +254,9 @@ func DueWebSearches(ctx context.Context) ([]int64, error) {
 	settings, err := AISettingsOf(ctx)
 	if err != nil || !settings.Enabled || !settings.Features.V[AIJobSearch] {
 		return nil, err
+	}
+	if _, err := jobFinder(ctx); errors.Is(err, ErrAINotSetUp) || errors.Is(err, jobsearch.ErrUnsupported) {
+		return nil, nil
 	}
 	users, err := model.Query[models.User]().
 		WhereNotNull("onboarded_at").

@@ -12,7 +12,7 @@ import (
 	"app/models"
 )
 
-// SearchJobsWithAI has Claude search the web for jobs for one user.
+// SearchJobsWithAI has the AI search the web for jobs for one user.
 type SearchJobsWithAI struct {
 	UserID int64
 }

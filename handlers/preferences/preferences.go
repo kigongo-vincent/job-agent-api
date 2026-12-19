@@ -2,11 +2,14 @@
 package preferences
 
 import (
+	"slices"
+
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/actions"
+	"app/jobs"
 	"app/models"
 	"app/support/forms"
 )
@@ -36,6 +39,7 @@ func Update(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	before := workspace.SearchOr().Titles
 	workspace.Search = new(db.NewJSON(models.Search(form.Search)))
 	workspace.Market = new(db.NewJSON(models.Market(form.Market)))
 	if err := model.Save(r, workspace); err != nil {
@@ -43,6 +47,12 @@ func Update(r *web.Request) *web.Response {
 	}
 	if _, err := actions.MatchJobs(r, user, workspace); err != nil {
 		r.Report(err)
+	}
+	// The boards were only read for the roles people wanted until now.
+	if slices.ContainsFunc(form.Search.Titles, func(t string) bool { return !slices.Contains(before, t) }) {
+		if err := jobs.LookForNewRoles(r, user.ID); err != nil {
+			r.Report(err)
+		}
 	}
 
 	return web.JSON(map[string]any{"search": workspace.Search.V, "market": workspace.Market.V})

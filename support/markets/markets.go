@@ -86,7 +86,27 @@ var roles = []struct {
 	skills []string
 }{
 	{
-		regexp.MustCompile(`(?i)soft|dev|engineer|program|code|backend|frontend|full`),
+		regexp.MustCompile(`(?i)survey|construct|quantity|architect|estimator|(civil|site|structural|cost|building) eng`),
+		[]string{"Quantity Surveyor", "Assistant Quantity Surveyor", "Cost Estimator", "Site Engineer", "Civil Engineer", "Construction Manager", "Land Surveyor", "Architect"},
+		[]string{"Bills of quantities", "Cost estimation", "AutoCAD", "Contract administration"},
+	},
+	{
+		regexp.MustCompile(`(?i)(mechanical|electrical|maintenance|field|production) eng|technician|electrician|mechanic`),
+		[]string{"Electrical Engineer", "Mechanical Engineer", "Maintenance Engineer", "Field Technician", "Electrician"},
+		[]string{"AutoCAD", "Health and safety"},
+	},
+	{
+		regexp.MustCompile(`(?i)nurs|clinic|medic|pharm|health|midwi`),
+		[]string{"Nurse", "Clinical Officer", "Midwife", "Pharmacist", "Laboratory Technician", "Public Health Officer"},
+		[]string{"Nursing", "Public health", "First aid"},
+	},
+	{
+		regexp.MustCompile(`(?i)teach|lectur|tutor`),
+		[]string{"Teacher", "Primary Teacher", "Secondary Teacher", "Lecturer", "Tutor"},
+		[]string{"Teaching"},
+	},
+	{
+		regexp.MustCompile(`(?i)soft|develop|\bdev|engineer|programm|code|backend|frontend|full.?stack`),
 		[]string{"Software Engineer", "Backend Developer", "Full-stack Developer", "Golang Engineer", "Frontend Developer", "Mobile Developer", "Software Developer Intern", "DevOps Engineer"},
 		[]string{"Go", "TypeScript", "React", "PostgreSQL", "Docker"},
 	},

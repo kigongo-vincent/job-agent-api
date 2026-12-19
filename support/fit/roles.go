@@ -13,7 +13,7 @@ var levelWords = []struct {
 	level string
 	words *regexp.Regexp
 }{
-	{"lead", regexp.MustCompile(`(?i)\b(staff|principal|lead|leader|head|architect|manager|director|chief|vp|cto)\b`)},
+	{"lead", regexp.MustCompile(`(?i)\b(staff|principal|lead|leader|head|(software|solutions?|cloud|data|enterprise|technical|security|systems?) architect|manager|director|chief|vp|cto)\b`)},
 	{"senior", regexp.MustCompile(`(?i)\b(senior|sr|snr|iii|iv|expert|experienced)\b`)},
 	{"intern", regexp.MustCompile(`(?i)\b(intern(ship)?|internee|trainee|apprentice|working student|attachment)\b`)},
 	{"junior", regexp.MustCompile(`(?i)\b(junior|jr|entry.level|graduate|early career)\b`)},
@@ -36,7 +36,7 @@ var roleWords = []struct {
 	role  string
 	words *regexp.Regexp
 }{
-	{"", regexp.MustCompile(`(?i)\b(manager|director|head of|vp|chief|recruiter|sales|writer|consultant|teacher|instructor)\b|\b(mechanical|civil|electrical|chemical|structural|process|hardware|field|maintenance|business) (engineer|developer)|business development`)},
+	{"", regexp.MustCompile(`(?i)\b(manager|director|head of|vp|chief|recruiter|sales|writer|consultant|teacher|instructor)\b|\b(mechanical|civil|electrical|chemical|structural|process|hardware|field|maintenance|business|site|project|cost|construction|building|highway|roads?|water|geotechnical|mining|petroleum|agricultural|biomedical|industrial|production|manufacturing|automotive|environmental|electronics|telecom\w*|power|solar|hvac|service|resident|property|estate) (engineer|developer)|business development`)},
 	{"fullstack", regexp.MustCompile(`(?i)full.?stack`)},
 	{"mobile", regexp.MustCompile(`(?i)\b(mobile|android|ios|flutter|react native)\b`)},
 	{"frontend", regexp.MustCompile(`(?i)\bfront.?end\b|\bui (engineer|developer)`)},
@@ -83,7 +83,18 @@ func SameRole(title, wanted string) float64 {
 // hiring is how someone was employed, which doesn't change what the work is.
 var hiring = regexp.MustCompile(`(?i)\((consultan(t|cy)|freelancer?|contract(or)?|part.time|full.time|self.employed|m/w/d|f/m/x|w/m/d|m/f/d)\)`)
 
+// kin are titles different employers give the same work, outside software.
+var kin = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bquantit(y|ies) survey|\bqs\b|\bcost (engineer|estimator|manager|consultant)\b|\bestimator\b`),
+	regexp.MustCompile(`(?i)\baccountant\b|\baccounts (officer|assistant|clerk|executive)\b|\bbookkeeper\b`),
+}
+
 func sameRole(title, wanted string) float64 {
+	for _, work := range kin {
+		if work.MatchString(title) && work.MatchString(wanted) {
+			return 1
+		}
+	}
 	a, b := roleOf(title), roleOf(wanted)
 	if a != "" && b != "" {
 		if a == b {

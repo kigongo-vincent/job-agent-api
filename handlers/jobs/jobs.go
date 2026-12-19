@@ -94,6 +94,11 @@ func Index(r *web.Request) *web.Response {
 		if job.State == "new" && job.Deadline != nil && job.Deadline.Before(now) {
 			continue
 		}
+		// Jobs in another line of work are only worth showing to someone who
+		// searches for them.
+		if job.State == "new" && strings.TrimSpace(filters.Q) == "" && job.OtherWork() {
+			continue
+		}
 		// The same role posted twice shows once, unless the user acted on both.
 		role := strings.ToLower(job.Company + "|" + job.Title)
 		if listed[role] && job.State == "new" {

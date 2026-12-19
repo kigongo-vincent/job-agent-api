@@ -2,6 +2,8 @@ package actions
 
 import (
 	"context"
+	"regexp"
+	"slices"
 	"time"
 
 	"go.laravel.com/db"
@@ -40,6 +42,15 @@ type Job struct {
 	Flags    []string `json:"flags"`
 	State    string   `json:"state"`
 	Feedback *string  `json:"feedback"`
+}
+
+// openToAnyone titles programmes that take people from any field.
+var openToAnyone = regexp.MustCompile(`(?i)\b(graduate|management) trainee|\b(trainee|graduate|internship) (program|programme|scheme)\b`)
+
+// OtherWork reports whether the job is a different kind of role from every one
+// the user wants.
+func (j Job) OtherWork() bool {
+	return !openToAnyone.MatchString(j.Title) && slices.ContainsFunc(j.Checks, func(c fit.Check) bool { return c.Name == "Role" && c.Answer == fit.No })
 }
 
 // JobDetail is the full posting, shown when the user opens a job.

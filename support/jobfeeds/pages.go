@@ -13,20 +13,26 @@ import (
 
 var brighterMondayListing = regexp.MustCompile(`href="(https://www\.brightermonday\.co\.ug/listings/([a-z0-9-]+)-[a-z0-9]+)"`)
 
-// BrighterMonday reads brightermonday.co.ug's software and data category. The
-// board's robots.txt disallows paging and search URLs, so it reads the
+// BrighterMonday reads the brightermonday.co.ug categories that cover the roles
+// wanted. The board's robots.txt disallows search URLs, so it reads each
 // category's first page. Links there end in the job's title and a short code.
 func BrighterMonday(ctx context.Context, v *Visit) ([]Listing, error) {
-	category, err := v.page(ctx, "https://www.brightermonday.co.ug/jobs/software-data")
-	if err != nil {
-		return nil, fmt.Errorf("brightermonday: %w", err)
-	}
+	const jobs = "https://www.brightermonday.co.ug/jobs"
+	pages := pagesFor(v.Terms, func(f field) []string { return f.brighterMonday }, func(c string) string { return jobs + "/" + c }, jobs)
 	var links []link
-	for _, m := range brighterMondayListing.FindAllStringSubmatch(category, -1) {
-		links = append(links, link{m[1], strings.ReplaceAll(m[2], "-", " ")})
+	var failed error
+	for _, address := range pages {
+		page, err := v.page(ctx, address)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("brightermonday: %w", err))
+			continue
+		}
+		for _, m := range brighterMondayListing.FindAllStringSubmatch(page, -1) {
+			links = append(links, link{m[1], strings.ReplaceAll(m[2], "-", " ")})
+		}
 	}
 
-	return v.open(ctx, links, func(page string, l link) (Listing, bool) {
+	return v.openAfter(failed)(ctx, links, func(page string, l link) (Listing, bool) {
 		listing, ok := jobPosting(page, l.url)
 		listing.Source = "BrighterMonday"
 		listing.Title = calmCaps(listing.Title)
@@ -34,9 +40,9 @@ func BrighterMonday(ctx context.Context, v *Visit) ([]Listing, error) {
 	})
 }
 
-// greatUgandaJobsIT is the board's Computer & IT category, newest first. The
+// greatUgandaJobsNewest lists the board's jobs of every kind, newest first. The
 // site renders on the server, so each job page carries schema.org microdata.
-const greatUgandaJobsIT = "https://www.greatugandajobs.com/job-categories/newest-jobs/category-computer-it-jobs-in-uganda-13"
+const greatUgandaJobsNewest = "https://www.greatugandajobs.com/job-categories/newest-jobs"
 
 var (
 	greatUgandaJobsListing = regexp.MustCompile(`class="jobtitle" href="(/job-categories/job-detail/[^"]+)">([^<]*)`)
@@ -46,23 +52,29 @@ var (
 	microdataDescription = regexp.MustCompile(`(?s)itemprop='description'[^>]*>(.*?)<div itemprop='`)
 )
 
-// GreatUgandaJobs reads the newest page of IT jobs on greatugandajobs.com,
-// then the pages of the new ones, within its robots.txt.
+// GreatUgandaJobs reads the newest page of each greatugandajobs.com category
+// that covers the roles wanted, then the pages of the new jobs, within its
+// robots.txt.
 func GreatUgandaJobs(ctx context.Context, v *Visit) ([]Listing, error) {
-	res, err := v.feed(ctx, greatUgandaJobsIT)
-	if errors.Is(err, errUnchanged) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("great uganda jobs: %w", err)
-	}
+	pages := pagesFor(v.Terms, func(f field) []string { return f.greatUganda }, func(c string) string { return greatUgandaJobsNewest + "/category-" + c }, greatUgandaJobsNewest)
 	var links []link
-	for _, m := range greatUgandaJobsListing.FindAllStringSubmatch(string(res.Body), -1) {
-		title, _, _ := strings.Cut(html.UnescapeString(m[2]), " job at ")
-		links = append(links, link{"https://www.greatugandajobs.com" + m[1], title})
+	var failed error
+	for _, address := range pages {
+		res, err := v.feed(ctx, address)
+		if errors.Is(err, errUnchanged) {
+			continue
+		}
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("great uganda jobs: %w", err))
+			continue
+		}
+		for _, m := range greatUgandaJobsListing.FindAllStringSubmatch(string(res.Body), -1) {
+			title, _, _ := strings.Cut(html.UnescapeString(m[2]), " job at ")
+			links = append(links, link{"https://www.greatugandajobs.com" + m[1], title})
+		}
 	}
 
-	return v.open(ctx, links, func(page string, l link) (Listing, bool) {
+	return v.openAfter(failed)(ctx, links, func(page string, l link) (Listing, bool) {
 		listing, ok := microdataPosting(page, l.url)
 		listing.Source = "Great Uganda Jobs"
 		if m := greatUgandaJobsApply.FindStringSubmatch(page); m != nil {
@@ -72,13 +84,21 @@ func GreatUgandaJobs(ctx context.Context, v *Visit) ([]Listing, error) {
 	})
 }
 
-// UgandanJobline reads the IT and data category of theugandanjobline.com, whose
-// titles read "Role Jobs – Company". Its feed only teases each job, so the new
-// ones are read from their own pages.
+// UgandanJobline reads the theugandanjobline.com feeds that cover the roles
+// wanted, whose titles read "Role Jobs – Company". A feed only teases each job,
+// so the new ones are read from their own pages.
 func UgandanJobline(ctx context.Context, v *Visit) ([]Listing, error) {
-	items, err := rss(ctx, v, "https://theugandanjobline.com/category/information-technology-it-and-data-jobs-in-uganda/feed")
-	if err != nil {
-		return nil, fmt.Errorf("ugandan jobline: %w", err)
+	const site = "https://theugandanjobline.com"
+	pages := pagesFor(v.Terms, func(f field) []string { return f.jobline }, func(c string) string { return site + "/category/" + c + "/feed" }, site+"/feed")
+	var items []rssItem
+	var failed error
+	for _, address := range pages {
+		found, err := rss(ctx, v, address)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("ugandan jobline: %w", err))
+			continue
+		}
+		items = append(items, found...)
 	}
 	var links []link
 	teasers := map[string]Listing{}
@@ -95,7 +115,7 @@ func UgandanJobline(ctx context.Context, v *Visit) ([]Listing, error) {
 		}
 	}
 
-	return v.open(ctx, links, func(page string, l link) (Listing, bool) {
+	return v.openAfter(failed)(ctx, links, func(page string, l link) (Listing, bool) {
 		listing := teasers[l.url]
 		if full, ok := jobPosting(page, l.url); ok && full.Body != "" {
 			listing.Body, listing.Salary, listing.Deadline = full.Body, full.Salary, full.Deadline
