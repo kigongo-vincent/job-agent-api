@@ -24,6 +24,7 @@ import (
 	"app/routes"
 	"app/services"
 	"app/support/apierror"
+	"app/support/dburl"
 	"app/support/filestore"
 )
 
@@ -87,6 +88,10 @@ func share(r *web.Request) (inertia.Props, error) {
 }
 
 func configure(cfg *config.Config, env *config.Env) {
+	// DATABASE_URL, when set, wins over the separate DB_ settings.
+	if cfg.Database.URL == "" {
+		cfg.Database.URL = dburl.FromEnv(env)
+	}
 	if r2 := filestore.R2(env); r2 != nil {
 		cfg.Filesystems.Disks[filestore.R2Disk] = *r2
 	}

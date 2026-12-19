@@ -14,7 +14,6 @@ x-app: &app
     # Without its own password the server would create the admin with the one in
     # the public source code.
     ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run docker/setup.sh first}
-    DATABASE_URL: postgres://njia:${DB_PASSWORD:?run docker/setup.sh first}@db:5432/njia?sslmode=disable
     SERVER_HOST: 0.0.0.0
     SERVER_PORT: 8080
     # The port is only open to this machine, so whatever calls it is the proxy
@@ -30,13 +29,13 @@ services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: njia
-      POSTGRES_DB: njia
+      POSTGRES_USER: ${DB_USERNAME:?run docker/setup.sh first}
+      POSTGRES_DB: ${DB_DATABASE:?run docker/setup.sh first}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?run docker/setup.sh first}
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U njia -d njia']
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}']
       interval: 5s
       timeout: 3s
       retries: 20
