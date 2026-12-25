@@ -6,6 +6,9 @@
   const short = (s, n = 300) => (s.length > n ? s.slice(0, n) : s)
   const textOf = (el) => clean(el && (el.innerText || el.textContent))
 
+  // Only what's on screen: a script's text could pass for a thank-you.
+  const seenText = () => clean(document.body && document.body.innerText)
+
   const shown = (el) => {
     if (!el || !el.isConnected) return false
     const box = el.getBoundingClientRect()
@@ -201,14 +204,15 @@
   }
 
   const problems = (form) => {
+    // What the site itself says comes first.
     const found = []
-    for (const el of form.querySelectorAll(CONTROLS)) {
-      const bad = el.getAttribute('aria-invalid') === 'true' || (el.willValidate && !el.validity.valid && !skipped.has(kindOf(el)))
-      if (bad && usable(el)) found.push(tidy(labelOf(el)) + (el.validationMessage ? `: ${clean(el.validationMessage)}` : ''))
-    }
     for (const el of document.querySelectorAll('[role=alert], .error, .errors, .field-error, .error-message, .invalid-feedback, .help-block.error, .form-error')) {
       const t = textOf(el)
       if (t && t.length < 200 && shown(el)) found.push(t)
+    }
+    for (const el of form.querySelectorAll(CONTROLS)) {
+      const bad = el.getAttribute('aria-invalid') === 'true' || (el.willValidate && !el.validity.valid && !skipped.has(kindOf(el)))
+      if (bad && usable(el)) found.push(tidy(labelOf(el)) + (el.validationMessage ? `: ${clean(el.validationMessage)}` : ''))
     }
     return [...new Set(found)].slice(0, 6)
   }
@@ -222,7 +226,7 @@
       url: location.href,
       title: clean(document.title),
       heading: short(textOf(document.querySelector('h1, h2'))),
-      text: short(textOf(document.body), 6000),
+      text: short(seenText(), 6000),
       fields,
       next: outside.next,
       submit: outside.submit,
@@ -316,5 +320,37 @@
     return true
   }
 
-  return { read, fill, press }
+  // Whether a field the user was asked to answer still has nothing in it.
+  const blank = (id) => {
+    const el = find(id)
+    if (!el) return false
+    const kind = kindOf(el)
+    if (kind === 'radio' || kind === 'checkbox') return !(el.checked || (el.name && [...document.getElementsByName(el.name)].some((o) => o.checked)))
+    if (el.getAttribute('aria-checked') !== null) return el.getAttribute('aria-checked') !== 'true'
+    if (kind === 'file') return el.files.length === 0
+    const box = isCombo(el) && el.closest('[class*=control]')
+    return !clean(el.value) && !(box && box.querySelector('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]'))
+  }
+
+  // What the page says now. It opens and focuses nothing, so it's safe while
+  // the user is typing.
+  const look = (ids = []) => {
+    const form = scope()
+    const controls = [...form.querySelectorAll(CONTROLS)].filter(usable)
+    return {
+      url: location.href,
+      text: short(seenText(), 20000),
+      about: clean(`${document.title} ${textOf(document.querySelector('h1, h2'))}`),
+      captcha: captcha(),
+      password: [...document.querySelectorAll('input[type=password]')].some(shown),
+      problems: problems(form),
+      controls: controls.length,
+      labels: controls.map((el) => (kindOf(el) === 'email' ? 'email ' : '') + labelOf(el)),
+      file: controls.some((el) => kindOf(el) === 'file'),
+      blank: ids.filter(blank).length,
+      typing: !!document.activeElement && document.activeElement.matches('input, select, textarea'),
+    }
+  }
+
+  return { read, look, fill, press }
 })()

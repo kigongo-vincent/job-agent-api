@@ -3,6 +3,8 @@
 package formpages
 
 import (
+	"errors"
+
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -20,9 +22,11 @@ type page struct {
 	// Advert is set when it's only a job board's page about the job.
 	Advert bool `json:"advert"`
 	// Fillable is whether the browser extension may fill it in.
-	Fillable bool                `json:"fillable"`
-	Details  []models.FormAnswer `json:"details"`
-	Files    []actions.FormFile  `json:"files"`
+	Fillable bool `json:"fillable"`
+	// MaybeSent means it may have gone already, so it mustn't be sent again.
+	MaybeSent bool                `json:"maybeSent"`
+	Details   []models.FormAnswer `json:"details"`
+	Files     []actions.FormFile  `json:"files"`
 }
 
 func Show(r *web.Request) *web.Response {
@@ -50,5 +54,7 @@ func Show(r *web.Request) *web.Response {
 		}
 	}
 
-	return web.JSON(page{URL: place.URL, Framed: place.Framed, Advert: place.Advert, Fillable: formfill.Fillable(place.URL), Details: details, Files: files})
+	maybeSent := errors.Is(actions.FormFree(r, &application), actions.ErrFormMaybeSent)
+
+	return web.JSON(page{MaybeSent: maybeSent, URL: place.URL, Framed: place.Framed, Advert: place.Advert, Fillable: formfill.Fillable(place.URL), Details: details, Files: files})
 }

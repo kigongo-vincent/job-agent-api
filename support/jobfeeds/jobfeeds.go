@@ -48,4 +48,7 @@ var All = map[string]Feed{
 	"BrighterMonday":      BrighterMonday,
 	"Great Uganda Jobs":   GreatUgandaJobs,
 	"The Ugandan Jobline": UgandanJobline,
+	"Greenhouse":          Greenhouse,
+	"Lever":               Lever,
+	"Ashby":               Ashby,
 }

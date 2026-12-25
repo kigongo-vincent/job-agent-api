@@ -122,6 +122,10 @@ func allowance(ctx context.Context, userID int64, s models.Settings, since strin
 	return max(left, 0), nil
 }
 
+// DirectFirst orders matches whose link opens the employer's own form before
+// those that only lead to a job board's advert.
+const DirectFirst = `not exists (select 1 from job_postings p where p.id = job_matches.job_posting_id and p.source in ('Greenhouse', 'Lever', 'Ashby'))`
+
 // JobsToApplyTo are the best new matches the agent may apply to on its own:
 // a good enough fit, no scam signs, still open, not blocked or applied to.
 func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, limit int) ([]models.JobMatch, error) {
@@ -148,14 +152,25 @@ func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, li
 		WhereNull("blocker").
 		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
 		WhereRaw("job_posting_id not in (select job_posting_id from applications where user_id = ? and job_posting_id is not null)", user.ID).
+		// The same role may also be listed by another source.
+		WhereRaw(`not exists (select 1 from job_postings p join job_postings q on q.fingerprint = p.fingerprint
+			join applications a on a.job_posting_id = q.id where p.id = job_matches.job_posting_id and a.user_id = ?)`, user.ID).
 		OrderByDesc("score").
+		OrderByRaw(DirectFirst).
 		Limit(200).
 		Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("loading jobs to apply to: %w", err)
 	}
+	roles := map[string]bool{}
 	matches = slices.DeleteFunc(matches, func(m models.JobMatch) bool {
-		return !slices.Contains(channels, applicationChannel(m.JobPosting.Channel)) || isBlocked(s, m.JobPosting.Company.Name)
+		if !slices.Contains(channels, applicationChannel(m.JobPosting.Channel)) || isBlocked(s, m.JobPosting.Company.Name) {
+			return true
+		}
+		print := deref(m.JobPosting.Fingerprint)
+		again := print != "" && roles[print]
+		roles[print] = true
+		return again
 	})
 
 	return matches[:min(limit, len(matches))], nil

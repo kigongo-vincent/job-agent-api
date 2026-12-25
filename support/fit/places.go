@@ -36,7 +36,7 @@ var regions = map[string][]string{
 	"africa": {"af"}, "sub saharan africa": {"af"}, "east africa": {"af"}, "emea": {"af", "eu", "er", "me"}, "mena": {"me"}, "middle east": {"me"}, "gcc": {"me"},
 	"europe": {"eu", "er"}, "european": {"eu", "er"}, "eu": {"eu"}, "european union": {"eu"}, "eea": {"eu"}, "cee": {"eu", "er"}, "dach": {"dach"}, "nordics": {"nordics"},
 	"asia": {"as"}, "apac": {"as", "oc"}, "asia pacific": {"as", "oc"}, "oceania": {"oc"}, "anz": {"oc"},
-	"north america": {"na"}, "northern america": {"na"}, "americas": {"na", "la"}, "latam": {"la"}, "latin america": {"la"}, "south america": {"la"}, "caribbean": {"la"}, "central america": {"la"},
+	"north america": {"na"}, "northern america": {"na"}, "americas": {"na", "la"}, "amer": {"na", "la"}, "latam": {"la"}, "latin america": {"la"}, "south america": {"la"}, "caribbean": {"la"}, "central america": {"la"},
 }
 
 var everywhere = regexp.MustCompile(`(?i)\b(worldwide|anywhere|global(ly)?|any country|all countries|international)\b`)

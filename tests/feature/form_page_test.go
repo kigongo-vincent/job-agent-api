@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"go.laravel.com/db"
+	"go.laravel.com/webtest"
 
 	"app/services"
 	"app/support/formfill"
@@ -110,4 +111,31 @@ func TestAFormIsFilledInTheUsersOwnBrowser(t *testing.T) {
 	form.Password = false
 	client.PostJSON(url+"/send", nil).AssertOK()
 	client.PostJSON(url+"/form-answers", form).AssertStatus(409)
+}
+
+func TestAFormSentByTheExtensionIsNeverSentTwice(t *testing.T) {
+	client, _ := formUser(t, "review", false, nil)
+	services.From(client.Context()).Browser = nil
+	services.From(client.Context()).Sites = formfill.Sites{Private: true}
+	app := applyToForm(t, client)
+	url := "/api/v1/applications/" + app.ID
+	outcome := func(status, reason string) *webtest.Response {
+		return client.PostJSON(url+"/form-outcomes", map[string]string{"status": status, "reason": reason, "url": "https://acme.example/apply"})
+	}
+
+	client.GetJSON(url+"/form-page").AssertOK().AssertJSONPath("maybeSent", false)
+	outcome("sent", "").AssertStatus(409)
+	outcome("ready", "").AssertStatus(422)
+
+	// Claimed right before the click. A second try is refused, even if the browser closed...
+	outcome("unsure", "").AssertOK().AssertJSONPath("stage", "draft")
+	outcome("unsure", "").AssertStatus(409).AssertJSONPath("error.code", "form_maybe_sent")
+	client.GetJSON(url+"/form-page").AssertOK().AssertJSONPath("maybeSent", true)
+
+	// Their site turned it back, so it can be tried again.
+	outcome("blocked", "Their form says: Phone is invalid").AssertOK()
+	client.GetJSON(url+"/draft").AssertOK().AssertJSONPath("form.reason", "Their form says: Phone is invalid")
+	outcome("unsure", "").AssertOK()
+	outcome("sent", "").AssertOK().AssertJSONPath("stage", "submitted")
+	outcome("unsure", "").AssertStatus(409)
 }

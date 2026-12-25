@@ -72,6 +72,9 @@ func Index(r *web.Request) *web.Response {
 		With("job_posting.company").
 		WhereEq("user_id", user.ID).
 		OrderByRaw("blocker is not null").
+		// Among jobs that fit about equally well, the easiest to apply to first.
+		OrderByRaw("score / 5 desc").
+		OrderByRaw(actions.DirectFirst).
 		OrderByDesc("score").
 		OrderBy("id").
 		Get(r)

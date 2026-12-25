@@ -152,7 +152,8 @@ func saveBatch(ctx context.Context, source string, batch []jobfeeds.Listing) (Sa
 		if exists && row.ContentHash != nil && *row.ContentHash == contentHash(l) {
 			continue
 		}
-		if !exists && slices.Contains(elsewhere, prints[i]) {
+		// An employer's own form is worth having next to a job board's advert.
+		if !exists && slices.Contains(elsewhere, prints[i]) && !slices.Contains(jobfeeds.Direct, source) {
 			continue
 		}
 		changed = append(changed, l)
@@ -218,7 +219,7 @@ func newPosting(ctx context.Context, l jobfeeds.Listing, advert jobpost.Posting,
 	return models.JobPosting{
 		CompanyID:        companyID,
 		Title:            truncate(l.Title, 254),
-		Location:         orDefault(l.Location, "Remote"),
+		Location:         orDefault(truncate(l.Location, 254), "Remote"),
 		WorkMode:         orDefault(l.WorkMode, "remote"),
 		Salary:           optional(truncate(l.Salary, 254)),
 		Source:           l.Source,

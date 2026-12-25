@@ -49,6 +49,13 @@ func FormOpen(ctx context.Context, application *models.Application) error {
 	if !CanFillForms(ctx) || application.Stage != "draft" || FormAddress(application) == "" {
 		return ErrFormUnavailable
 	}
+
+	return FormFree(ctx, application)
+}
+
+// FormFree says whether a form is being worked on, or may have been sent
+// already. Nil means neither.
+func FormFree(ctx context.Context, application *models.Application) error {
 	form := application.Draft.V.Form
 	if form == nil {
 		return nil

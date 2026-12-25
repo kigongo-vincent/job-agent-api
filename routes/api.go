@@ -46,6 +46,7 @@ import (
 	"app/handlers/drivepickertokens"
 	"app/handlers/feedback"
 	"app/handlers/formanswers"
+	"app/handlers/formoutcomes"
 	"app/handlers/formpages"
 	"app/handlers/googleaccess"
 	"app/handlers/googlelogin"
@@ -161,6 +162,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/applications/{application}/form/picture", applicationforms.Show)
 		route.Get("/applications/{application}/form-page", formpages.Show)
 		route.Post("/applications/{application}/form-answers", formanswers.Store)
+		route.Post("/applications/{application}/form-outcomes", formoutcomes.Store)
 		route.Post("/applications/{application}/send-now", applicationsendnows.Store)
 
 		route.Get("/prep", prep.Show)
