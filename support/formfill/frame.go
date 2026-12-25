@@ -20,7 +20,7 @@ type Place struct {
 	URL string
 	// Framed is whether it may be shown inside the app.
 	Framed bool
-	// Advert means it's a job board's page that has no link to a form.
+	// Advert means it's a job board's page, not the form itself.
 	Advert bool
 }
 
@@ -39,6 +39,15 @@ func (s Sites) Find(ctx context.Context, address, origin string) Place {
 		}
 		address = link
 		at, header, _ = s.open(ctx, address, 10*time.Second)
+	}
+	// These boards keep the employer's link for people to press, but some of their
+	// addresses lead straight to the employer.
+	final := address
+	if at != nil {
+		final = at.String()
+	}
+	if u, err := url.Parse(final); err == nil && remoteBoards.MatchString(u.Hostname()) {
+		return Place{URL: address, Advert: true}
 	}
 	app, err := url.Parse(origin)
 	// Browsers block plain http inside an https page, and the app itself must
@@ -81,6 +90,8 @@ func (s Sites) open(ctx context.Context, address string, patience time.Duration)
 var (
 	// boards print other employers' adverts, with a link to the real form.
 	boards = regexp.MustCompile(`(?i)(^|\.)(greatugandajobs|theugandanjobline)\.com$`)
+	// remoteBoards print adverts whose Apply button leads to the real form.
+	remoteBoards = regexp.MustCompile(`(?i)(^|\.)(weworkremotely\.com|remotive\.com|remoteok\.com|jobicy\.com|himalayas\.app|arbeitnow\.com|workingnomads\.com)$`)
 
 	scripts   = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->`)
 	anchor    = regexp.MustCompile(`(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>`)

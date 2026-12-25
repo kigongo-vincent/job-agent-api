@@ -76,6 +76,22 @@ func TestFramedFollowsTheLinkButNotIntoThisNetwork(t *testing.T) {
 	}
 }
 
+func TestRemoteBoardsAreAdverts(t *testing.T) {
+	// Already called off, so nothing is really fetched.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for address, want := range map[string]bool{
+		"https://weworkremotely.com/remote-jobs/acme-engineer": true,
+		"https://www.workingnomads.com/job/go/1/":              true,
+		"https://notremotive.com/jobs/1":                       false,
+		"https://jobs.acme.test/1":                             false,
+	} {
+		if place := (Sites{}).Find(ctx, address, "https://app.njia.test"); place.Advert != want || place.Framed || place.URL != address {
+			t.Errorf("%s: %+v", address, place)
+		}
+	}
+}
+
 func TestUnfillable(t *testing.T) {
 	form := Page{URL: "https://acme.test/apply", Submit: "go", Captcha: true, Fields: []Field{{Kind: "file", Label: "CV"}, {Kind: "email", Label: "Email"}}}
 	if reason := Unfillable(form); reason != "" {
