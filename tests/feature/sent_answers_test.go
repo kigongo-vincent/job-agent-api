@@ -23,6 +23,7 @@ func TestWhatWasSentOnAFormIsNotAskedAgain(t *testing.T) {
 	}}).AssertStatus(204)
 
 	got := answersTo(t, client, url,
+		formfill.Field{ID: "name", Kind: "text", Label: "Full name", Required: true},
 		formfill.Field{ID: "notice", Kind: "text", Label: "Notice period", Required: true},
 		formfill.Field{ID: "visa", Kind: "choice", Label: "Do you require visa sponsorship?", Required: true, Options: []string{"Yes", "No"}},
 		formfill.Field{ID: "know", Kind: "text", Label: "Know anyone who works for us", Required: true},
