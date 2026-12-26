@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"slices"
 	"testing"
 
 	"app/services"
@@ -25,6 +26,9 @@ func TestAFormThatBansAIIsLeftToTheUser(t *testing.T) {
 	}
 	for _, auto := range []bool{false, true} {
 		got := client.PostJSON(url, map[string]any{"url": "https://acme.example/apply", "title": "Apply", "submit": "go", "auto": auto, "fields": fields}).AssertOK().JSON[formAnswers]()
+		if !auto && !slices.Equal(got.Yours, []string{"name", "promise", "why"}) {
+			t.Errorf("left to the user: %v", got.Yours)
+		}
 		for _, a := range got.Answers {
 			if a.ID == "promise" || a.ID == "why" || a.ID == "people" && a.Value != "Ugandan" {
 				t.Errorf("auto %v: answered %s with %q", auto, a.ID, a.Value)

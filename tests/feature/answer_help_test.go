@@ -36,6 +36,12 @@ func TestTheQuestionsLeftAreAnsweredFromAChat(t *testing.T) {
 		AssertJSONPath("answers.0.value", "I made our deploys faster.").
 		AssertJSONPath("answers.1.ref", "s2")
 
+	// Naming one of the options needs no AI.
+	client.PostJSON(url, map[string]any{
+		"fields": ask["fields"].([]formfill.Field)[1:2],
+		"chat":   []map[string]string{{"by": "njia", "text": "Which shift suits you?"}, {"by": "user", "text": "nights"}},
+	}).AssertOK().AssertJSONPath("answers.0.value", "Nights").AssertJSONPath("answers.0.ref", "s2")
+
 	// Nobody but the user writes prose for a form that bans AI...
 	ask["ownWords"] = true
 	ask["fields"] = ask["fields"].([]formfill.Field)[:1]

@@ -46,6 +46,9 @@ type answers struct {
 	Left []string `json:"left"`
 	// OwnWords is true when the form bans AI, so none was used.
 	OwnWords bool `json:"ownWords"`
+	// Yours are the ids of the required questions Njia mustn't ask about in
+	// the chat, such as a private number or a promise.
+	Yours []string `json:"yours"`
 }
 
 func Store(r *web.Request) *web.Response {
@@ -82,7 +85,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}, OwnWords: page.OwnWords}
+	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}, OwnWords: page.OwnWords, Yours: actions.OnlyTheirs(page)}
 	for _, q := range found.Questions {
 		if q.Required && q.Answer == "" {
 			out.Left = append(out.Left, q.Label)
@@ -108,7 +111,7 @@ func auto(r *web.Request, user *models.User, application *models.Application, fo
 	if err != nil {
 		return web.Fail(err)
 	}
-	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}}
+	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}, Yours: []string{}}
 	for _, q := range found.Questions {
 		out.Left = append(out.Left, q.Label)
 	}

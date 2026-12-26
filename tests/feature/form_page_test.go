@@ -16,6 +16,7 @@ import (
 type formAnswers struct {
 	Answers []formfill.Answer `json:"answers"`
 	Left    []string          `json:"left"`
+	Yours   []string          `json:"yours"`
 }
 
 func TestAFormIsFilledInTheUsersOwnBrowser(t *testing.T) {

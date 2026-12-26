@@ -57,6 +57,41 @@ func helpable(fields []formfill.Field, ownWords bool) []formfill.Field {
 	})
 }
 
+// OnlyTheirs are the ids of the required questions the chat can't help with,
+// so it never asks for them.
+func OnlyTheirs(page formfill.Page) []string {
+	helped := helpable(page.Fields, WantsOwnWords(page))
+	ids := []string{}
+	for _, f := range page.Fields {
+		if f.Required && !slices.ContainsFunc(helped, func(h formfill.Field) bool { return h.ID == f.ID }) {
+			ids = append(ids, f.ID)
+		}
+	}
+
+	return ids
+}
+
+// picked is the answer when the user was asked one question and named one of
+// its options. That needs no AI.
+func picked(fields []formfill.Field, chat []Turn) []formfill.Answer {
+	if len(fields) != 1 || len(chat) == 0 || chat[len(chat)-1].By != "user" {
+		return nil
+	}
+	f, said := fields[0], strings.TrimSpace(chat[len(chat)-1].Text)
+	options := f.Options
+	if f.Kind == "tick" {
+		options = []string{"Yes"}
+	}
+	var found FormAnswers
+	for _, option := range options {
+		if strings.EqualFold(strings.TrimSpace(option), said) && found.put(f, option) {
+			return found.Answers
+		}
+	}
+
+	return nil
+}
+
 // HelpAnswer works through the questions left on a form with the user, from
 // what they say. Nothing is kept: they put the answers in the form if they're
 // right.
@@ -64,6 +99,9 @@ func HelpAnswer(ctx context.Context, user *models.User, application *models.Appl
 	fields = helpable(fields, ownWords)
 	if len(fields) == 0 {
 		return Help{}, ErrNothingToHelp
+	}
+	if answers := picked(fields, chat); answers != nil {
+		return Help{Answers: answers}, nil
 	}
 	writer, err := writerFor(ctx, user, AIFormFilling)
 	if err != nil {
