@@ -111,13 +111,15 @@
     return shown(el) && (isCombo(el) || !seeThrough(el))
   }
 
+  // A page that has only just begun to load has no body yet.
+  const root = () => document.body || document.documentElement
   // The form to fill: the one with the CV upload, or else the fullest.
   const scope = () => {
     const forms = [...document.querySelectorAll('form')].filter((f) => f.getAttribute('role') !== 'search')
     const size = (f) => [...f.querySelectorAll(CONTROLS)].filter(usable).length
     const best = forms.map((f) => [size(f) + (f.querySelector('input[type=file]') ? 100 : 0), f]).sort((a, b) => b[0] - a[0])[0]
     const all = [...document.querySelectorAll(CONTROLS)].filter(usable).length
-    return best && best[0] >= 2 && (best[0] >= 100 || best[0] * 2 >= all) ? best[1] : document.body
+    return best && best[0] >= 2 && (best[0] >= 100 || best[0] * 2 >= all) ? best[1] : root()
   }
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -129,6 +131,18 @@
   const chosenIn = (el) => {
     const box = el.closest('[class*=control]')
     return box ? clean([...box.querySelectorAll('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]')].filter((v, _, all) => !all.some((o) => o !== v && o.contains(v))).map(textOf).join(', ')) : ''
+  }
+  // Enters a field so its page notices. Chrome may refuse the focus to a form
+  // shown inside another site, and lists open only once they've heard of it.
+  const enter = (el) => {
+    let heard = false
+    const hear = () => (heard = true)
+    el.addEventListener('focusin', hear)
+    el.focus()
+    el.removeEventListener('focusin', hear)
+    if (heard) return
+    el.dispatchEvent(new FocusEvent('focus'))
+    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
   }
   // Leaves a field so its page notices, and checks it again. A page without the
   // focus never hears of a blur, so its "please select" would stay.
@@ -144,7 +158,7 @@
   }
   const openCombo = async (el) => {
     const box = el.closest('[class*=control]') || el
-    el.focus()
+    enter(el)
     // React opens its lists only once it has noticed the focus.
     await wait(30)
     box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
@@ -201,7 +215,7 @@
         continue
       }
       const label = kind === 'file' ? groupFileLabel(el) : labelOf(el)
-      const field = { id: tag(el), kind, label: tidy(label), hint: hintOf(el) || (el.placeholder && el.placeholder !== label ? short(clean(el.placeholder), 120) : ''), required: mustFill(el, label) || [...(el.labels || [])].some(starred), options: [], refs: [], name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '', accept: el.accept || '', max: el.maxLength > 0 ? el.maxLength : 0, value: kind === 'file' ? (el.files.length ? 'yes' : '') : clean(el.value) }
+      const field = { id: tag(el), kind, label: tidy(label), hint: hintOf(el) || (el.placeholder && el.placeholder !== label ? short(clean(el.placeholder), 120) : ''), required: mustFill(el, label) || [...(el.labels || [])].some(starred) || (kind === 'file' && !!el.closest('[role=group][aria-required=true]')), options: [], refs: [], name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '', accept: el.accept || '', max: el.maxLength > 0 ? el.maxLength : 0, value: kind === 'file' ? (el.files.length ? 'yes' : '') : clean(el.value) }
       if (kind === 'select') {
         const real = [...el.options].filter((o) => o.value !== '' && !o.disabled && !/^(please )?(select|choose)\b|^-+/i.test(clean(o.text)))
         field.kind = el.multiple ? 'many' : 'choice'
@@ -213,13 +227,13 @@
         field.kind = 'combo'
         field.value = chosenIn(el) || clean(el.value)
         if (!field.value && !quiet) {
-          field.options = (await openCombo(el)).map(textOf).filter(Boolean).slice(0, 60)
+          field.options = (await openCombo(el)).map(textOf).filter(Boolean).slice(0, 300)
           await closeCombo(el)
         }
       } else if (kind === 'textarea') field.kind = 'long'
       else if (kind === 'file') field.kind = 'file'
       else if (!['email', 'tel', 'url', 'number', 'date', 'password'].includes(kind)) field.kind = 'text'
-      if (field.options.length > 200) field.options = field.options.slice(0, 200)
+      if (field.options.length > 300) field.options = field.options.slice(0, 300)
       fields.push(field)
     }
     return fields
@@ -256,7 +270,7 @@
 
   const buttonsFor = (form) => {
     const b = buttonsIn(form)
-    return form === document.body || b.submit || b.next ? b : buttonsIn(document.body)
+    return form === root() || b.submit || b.next ? b : buttonsIn(root())
   }
 
   const APPLY = /^(apply|apply (now|here|online|today|directly)|apply (for|to) (this|the) (job|role|position|vacancy)|click here to apply|start (your |my )?application|i['’]?m interested|begin application|go to application)\b.{0,25}$/i
@@ -319,7 +333,7 @@
 
   const type = (el, value) => {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
-    el.focus()
+    enter(el)
     // React keeps its own copy of the value, so go through the native setter.
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
     el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -348,14 +362,20 @@
         if (!el) ok = false
         else if (a.file) {
           const bytes = Uint8Array.from(atob(a.file.data), (c) => c.charCodeAt(0))
-          const box = new DataTransfer()
-          box.items.add(new File([bytes], a.file.name, { type: a.file.mime }))
-          el.files = box.files
-          el.dispatchEvent(new Event('input', { bubbles: true }))
-          el.dispatchEvent(new Event('change', { bubbles: true }))
-          await wait(400)
           // Some pages upload it at once and swap the input for its name.
-          ok = !el.isConnected || el.files.length > 0 || document.body.innerText.includes(a.file.name)
+          const named = () => document.body.innerText.toLowerCase().includes(a.file.name.slice(0, 12).toLowerCase())
+          const took = () => !el.isConnected || named() || (shown(el) && el.files.length > 0)
+          // A page that's still starting up can miss it the first time.
+          for (let n = 0; n < 2 && !ok; n++) {
+            const box = new DataTransfer()
+            box.items.add(new File([bytes], a.file.name, { type: a.file.mime }))
+            el.files = box.files
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            el.dispatchEvent(new Event('change', { bubbles: true }))
+            await wait(400)
+            for (let i = 0; i < 20 && !took(); i++) await wait(100)
+            ok = took()
+          }
         } else if (a.kind === 'choice' && el.tagName === 'SELECT') {
           const option = [...el.options].find((o) => same(o.text, a.value))
           if (option) {

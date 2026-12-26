@@ -27,6 +27,8 @@ type Form struct {
 	Password bool             `json:"password"`
 	// Auto asks for a draft of the questions left with the user, who checks it.
 	Auto bool `json:"auto"`
+	// OwnWords says an earlier look at this form found that it bans AI.
+	OwnWords bool `json:"ownWords"`
 }
 
 func (f *Form) Rules() validation.Rules {
@@ -42,6 +44,8 @@ type answers struct {
 	Answers []formfill.Answer `json:"answers"`
 	// Left are the required questions only the user can answer.
 	Left []string `json:"left"`
+	// OwnWords is true when the form bans AI, so none was used.
+	OwnWords bool `json:"ownWords"`
 }
 
 func Store(r *web.Request) *web.Response {
@@ -60,7 +64,8 @@ func Store(r *web.Request) *web.Response {
 	if form.Auto {
 		return auto(r, user, &application, form)
 	}
-	page := formfill.Page{URL: form.URL, Title: form.Title, Heading: form.Heading, Fields: form.Fields, Next: form.Next, Submit: form.Submit, Password: form.Password}
+	page := formfill.Page{URL: form.URL, Title: form.Title, Heading: form.Heading, Fields: form.Fields, Next: form.Next, Submit: form.Submit, Password: form.Password, OwnWords: form.OwnWords}
+	page.OwnWords = actions.WantsOwnWords(page)
 	if reason := formfill.Unfillable(page); reason != "" {
 		return web.Fail(apierror.New(http.StatusUnprocessableEntity, "not_fillable", reason))
 	}
@@ -77,7 +82,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}}
+	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}, OwnWords: page.OwnWords}
 	for _, q := range found.Questions {
 		if q.Required && q.Answer == "" {
 			out.Left = append(out.Left, q.Label)
@@ -99,7 +104,7 @@ func auto(r *web.Request, user *models.User, application *models.Application, fo
 		return web.Fail(actions.ErrFormUnavailable)
 	}
 	fields := slices.DeleteFunc(form.Fields, func(f formfill.Field) bool { return f.Value != "" })
-	found, err := actions.AutoForm(r, user, application, formfill.Page{URL: form.URL, Fields: fields})
+	found, err := actions.AutoForm(r, user, application, formfill.Page{URL: form.URL, Heading: form.Heading, Fields: fields, OwnWords: form.OwnWords})
 	if err != nil {
 		return web.Fail(err)
 	}

@@ -142,6 +142,12 @@ func (a applicant) salary(f formfill.Field, label string) string {
 	return ""
 }
 
+func (a applicant) homeCountry() string {
+	country, _ := markets.Find(a.resume.CountryCode)
+
+	return country.Name
+}
+
 func grouped(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	for at := len(s) - 3; at > 0; at -= 3 {

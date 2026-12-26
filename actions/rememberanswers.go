@@ -21,7 +21,7 @@ var (
 	neverKept = regexp.MustCompile(`(?i)password|passcode|captcha|(verification|security|confirmation|one.time) code|\botp\b|national id|\bnin\b|\btin\b|\bssn\b|social security|passport (number|no\b)|card number|\bcvv\b|account number|\biban\b`)
 
 	// tellUs are phrases whose "us" isn't about the employer.
-	tellUs = regexp.MustCompile(`(?i)\b(tell|let|give|show|send) us\b`)
+	tellUs = regexp.MustCompile(`(?i)\b(tell|let|give|show|send|help|allow) us\b`)
 	// aboutThem are questions whose answer belongs to one employer.
 	aboutThem = regexp.MustCompile(`(?i)\b(us|our|here)\b|this (company|organi[sz]ation|employer|team)\b`)
 	// aboutTheJob are the open questions that are about one job.
@@ -94,7 +94,7 @@ func RememberAnswers(ctx context.Context, user *models.User, id string, fields [
 		changed := false
 		for _, f := range fields {
 			value := strings.TrimSpace(f.Value)
-			if value == "" || f.Label == "" || f.Kind == "file" || f.Kind == "password" || neverKept.MatchString(f.Label) || strings.EqualFold(me.answer(f), value) {
+			if value == "" || f.Label == "" || f.Kind == "file" || f.Kind == "password" || neverKept.MatchString(f.Label) || neverReused(models.DraftQuestion{Label: f.Label}) || strings.EqualFold(me.answer(f), value) {
 				continue
 			}
 			if f.Kind == "tick" {
@@ -110,7 +110,9 @@ func RememberAnswers(ctx context.Context, user *models.User, id string, fields [
 			}
 			q := &draft.Questions[at]
 			if len(q.Options) > 0 {
-				if value = pick(q.Options, value); value == "" {
+				if one := pick(q.Options, value); one != "" {
+					value = one
+				} else if len(pickMany(q.Options, value)) == 0 {
 					continue
 				}
 			}

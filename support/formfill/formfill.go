@@ -48,6 +48,8 @@ type Page struct {
 	Captcha  bool     `json:"captcha"`
 	Password bool     `json:"password"`
 	Problems []string `json:"problems"`
+	// OwnWords is true when the form bans answers written by AI.
+	OwnWords bool `json:"ownWords"`
 }
 
 // Link is a button or link that leads to the form.

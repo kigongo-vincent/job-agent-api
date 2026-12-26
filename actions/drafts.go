@@ -329,7 +329,7 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 	if len(draft.Questions) == 0 {
 		return nil
 	}
-	earlier, err := earlierAnswers(ctx, user)
+	earlier, err := earlierAnswers(ctx, user, "")
 	if err != nil {
 		return err
 	}
@@ -347,8 +347,9 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 type given []models.DraftQuestion
 
 // earlierAnswers are what the user answered on their last applications. What AI
-// wrote, and what was about one advert, isn't theirs to repeat.
-func earlierAnswers(ctx context.Context, user *models.User) (given, error) {
+// wrote, and what was about one advert, isn't theirs to repeat. What was about
+// one employer is only for company, if that's them.
+func earlierAnswers(ctx context.Context, user *models.User, company string) (given, error) {
 	earlier, err := model.Query[models.Application]().
 		WhereEq("user_id", user.ID).
 		WhereNotNull("draft").
@@ -361,7 +362,9 @@ func earlierAnswers(ctx context.Context, user *models.User) (given, error) {
 	var answers given
 	for _, application := range earlier {
 		for _, q := range application.Draft.V.Questions {
-			suits := !strings.HasPrefix(q.ID, formPrefix) || reusable(q, application.Company)
+			suits := !strings.HasPrefix(q.ID, formPrefix) || reusable(q, application.Company) ||
+				company != "" && strings.EqualFold(company, application.Company) && !(q.Kind == "long" && aboutTheJob.MatchString(q.Label))
+			suits = suits && !neverReused(q)
 			if strings.TrimSpace(q.Answer) != "" && q.By != "ai" && suits && !strings.HasPrefix(q.ID, askPrefix) {
 				answers = append(answers, q)
 			}
@@ -383,6 +386,9 @@ func (g given) to(id, label string, options []string) string {
 		}
 		if option := pick(options, q.Answer); option != "" {
 			return option
+		}
+		if len(pickMany(options, q.Answer)) > 1 {
+			return q.Answer
 		}
 	}
 
