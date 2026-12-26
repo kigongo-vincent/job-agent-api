@@ -4,11 +4,14 @@ import (
 	"strings"
 	"testing"
 
+	"app/services"
 	"app/support/formfill"
 )
 
 func TestTheQuestionsLeftAreAnsweredFromAChat(t *testing.T) {
 	client, _ := formUser(t, "review", false, nil)
+	services.From(client.Context()).Browser = nil
+	services.From(client.Context()).Sites = formfill.Sites{Private: true}
 	app := applyToForm(t, client)
 	url := "/api/v1/applications/" + app.ID + "/answer-help"
 	asked := 0
