@@ -57,16 +57,10 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 
 	if posting.Channel == "email" {
 		activity.Step("Writing the email to " + deref(posting.ApplyEmail))
-		resume, err := resumeOf(ctx, user)
-		if err != nil {
+		if err := writeEmail(ctx, user, posting, company.Name, how, &draft); err != nil {
 			activity.Fail("Couldn't read your profile")
 			return nil, err
 		}
-		links, absent := linksFor(how, resume)
-		subject := how.SubjectFor(posting.Title, user.Name)
-		message := fmt.Sprintf("Hello %s team,\n\n%s%s\n\nKind regards,\n%s", company.Name, emailOpening(posting.Title), links, user.Name)
-		draft.Questions = append(draft.Questions, askedInEmail(posting, how, absent)...)
-		draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
 	}
 
 	activity.Step(fmt.Sprintf("It asks for %s and %s", plural(len(draft.Documents), "document"), plural(len(draft.Questions), "question")))
@@ -110,6 +104,21 @@ func StartApplication(ctx context.Context, user *models.User, match models.JobMa
 	}
 
 	return &application, nil
+}
+
+// writeEmail starts the email to a posting's address, as its advert asks.
+func writeEmail(ctx context.Context, user *models.User, posting *models.JobPosting, company string, how applyby.How, draft *models.Draft) error {
+	resume, err := resumeOf(ctx, user)
+	if err != nil {
+		return err
+	}
+	links, absent := linksFor(how, resume)
+	subject := how.SubjectFor(posting.Title, user.Name)
+	message := fmt.Sprintf("Hello %s team,\n\n%s%s\n\nKind regards,\n%s", company, emailOpening(posting.Title), links, user.Name)
+	draft.Questions = append(draft.Questions, askedInEmail(posting, how, absent)...)
+	draft.To, draft.Subject, draft.Message = posting.ApplyEmail, &subject, &message
+
+	return nil
 }
 
 const (

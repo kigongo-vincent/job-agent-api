@@ -13,10 +13,19 @@ import (
 	"app/models"
 )
 
-// Continue takes a new application as far as the user's settings allow: AI
-// writes it for the job if it's set up, then it's emailed, or its web form is
-// opened.
+// Continue takes a new application as far as the user's settings allow: its
+// link is followed to where it really goes, AI writes it for the job if it's
+// set up, then it's emailed, or its web form is opened.
 func Continue(ctx context.Context, user *models.User, application *models.Application, score int) error {
+	if actions.FormAddress(application) == "" {
+		return prepare(ctx, user, application, score)
+	}
+	_, err := queue.Dispatch(ctx, FindForm{ApplicationID: application.ID, Score: score})
+
+	return err
+}
+
+func prepare(ctx context.Context, user *models.User, application *models.Application, score int) error {
 	if !actions.CanPolish(ctx, user) {
 		return proceed(ctx, user, application, score)
 	}

@@ -22,6 +22,8 @@ type Place struct {
 	Framed bool
 	// Advert means it's a job board's page, not the form itself.
 	Advert bool
+	// Page is the HTML it was found with, or empty if it couldn't be read.
+	Page string
 }
 
 // Find follows a job board's advert to the employer's form, then checks whether
@@ -38,7 +40,7 @@ func (s Sites) Find(ctx context.Context, address, origin string) Place {
 			return Place{URL: address, Advert: true}
 		}
 		address = link
-		at, header, _ = s.open(ctx, address, 10*time.Second)
+		at, header, body = s.open(ctx, address, 10*time.Second)
 	}
 	// These boards keep the employer's link for people to press, but some of their
 	// addresses lead straight to the employer.
@@ -47,16 +49,16 @@ func (s Sites) Find(ctx context.Context, address, origin string) Place {
 		final = at.String()
 	}
 	if u, err := url.Parse(final); err == nil && remoteBoards.MatchString(u.Hostname()) {
-		return Place{URL: address, Advert: true}
+		return Place{URL: address, Advert: true, Page: body}
 	}
 	app, err := url.Parse(origin)
 	// Browsers block plain http inside an https page, and the app itself must
 	// never run in its own frame.
 	if at == nil || err != nil || app.Scheme == "https" && at.Scheme != "https" || at.Host == app.Host || !framesAllowed(header, at, app) {
-		return Place{URL: address}
+		return Place{URL: address, Page: body}
 	}
 
-	return Place{URL: at.String(), Framed: true}
+	return Place{URL: at.String(), Framed: true, Page: body}
 }
 
 // open gets a web page, and returns where it ended up, or nil.
@@ -91,7 +93,7 @@ var (
 	// boards print other employers' adverts, with a link to the real form.
 	boards = regexp.MustCompile(`(?i)(^|\.)(greatugandajobs|theugandanjobline)\.com$`)
 	// remoteBoards print adverts whose Apply button leads to the real form.
-	remoteBoards = regexp.MustCompile(`(?i)(^|\.)(weworkremotely\.com|remotive\.com|remoteok\.com|jobicy\.com|himalayas\.app|arbeitnow\.com|workingnomads\.com)$`)
+	remoteBoards = regexp.MustCompile(`(?i)(^|\.)(weworkremotely\.com|remotive\.com|remoteok\.com|jobicy\.com|himalayas\.app|arbeitnow\.com|workingnomads\.com|sevenhires\.com)$`)
 
 	scripts   = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->`)
 	anchor    = regexp.MustCompile(`(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>`)

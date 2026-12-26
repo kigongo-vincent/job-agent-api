@@ -10,7 +10,6 @@ import (
 	"app/actions"
 	"app/handlers/applications"
 	"app/models"
-	"app/services"
 	"app/support/apierror"
 	"app/support/formfill"
 )
@@ -23,6 +22,8 @@ type page struct {
 	Advert bool `json:"advert"`
 	// Fillable is whether the browser extension may fill it in.
 	Fillable bool `json:"fillable"`
+	// Emailed means they turned out to want an email, so it is one now.
+	Emailed bool `json:"emailed"`
 	// MaybeSent means it may have gone already, so it mustn't be sent again.
 	MaybeSent bool                `json:"maybeSent"`
 	Details   []models.FormAnswer `json:"details"`
@@ -35,8 +36,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	address := actions.FormAddress(&application)
-	if address == "" {
+	if actions.FormAddress(&application) == "" {
 		return web.Fail(apierror.ErrNotFound)
 	}
 	if err := actions.RefreshDraft(r, user, &application); err != nil {
@@ -46,15 +46,12 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	s := services.From(r)
-	place := s.Sites.Find(r, address, s.FrontendURL)
-	if !place.Advert && place.URL != address {
-		if err := actions.KeepFormAddress(r, user, application.ID, place.URL); err != nil {
-			return web.Fail(err)
-		}
+	place, emailed, err := actions.FindForm(r, user, &application)
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	maybeSent := errors.Is(actions.FormFree(r, &application), actions.ErrFormMaybeSent)
 
-	return web.JSON(page{MaybeSent: maybeSent, URL: place.URL, Framed: place.Framed, Advert: place.Advert, Fillable: formfill.Fillable(place.URL), Details: details, Files: files})
+	return web.JSON(page{Emailed: emailed, MaybeSent: maybeSent, URL: place.URL, Framed: place.Framed, Advert: place.Advert, Fillable: formfill.Fillable(place.URL), Details: details, Files: files})
 }

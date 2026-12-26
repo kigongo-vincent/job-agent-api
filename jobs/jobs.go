@@ -5,6 +5,7 @@ var All = []any{
 	AutoApply{},
 	CrawlJobs{},
 	FillForm{},
+	FindForm{},
 	PolishApplication{},
 	SearchJobsWithAI{},
 }
