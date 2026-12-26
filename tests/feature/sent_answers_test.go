@@ -32,7 +32,11 @@ func TestWhatWasSentOnAFormIsNotAskedAgain(t *testing.T) {
 	if got["notice"] != "One month" || got["visa"] != "No" {
 		t.Errorf("asked again: %v", got)
 	}
-	if got["know"] == "Nobody" || got["id"] != "" {
-		t.Errorf("kept what it shouldn't: %v", got)
+	// It's the same employer, so what was about them still holds...
+	if got["know"] != "Nobody" {
+		t.Errorf("asked the same employer's question again: %v", got)
+	}
+	if got["id"] != "" {
+		t.Errorf("kept an ID number: %v", got)
 	}
 }
