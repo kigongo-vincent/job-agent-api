@@ -305,7 +305,11 @@ func (a applicant) answer(f formfill.Field) string {
 		case f.Auto == "country" || f.Auto == "country-name" || is(`^country$`):
 			return country.Name
 		case is(`how did you (first )?(hear|find|learn)|where did you (first )?(hear|find|see)|^source$`):
-			for _, want := range []string{a.source(), "job board", "job site", "online", "internet", "website", "other"} {
+			wants := []string{a.source(), "job board", "job site", "online", "internet", "website", "other"}
+			if a.source() == careersPage {
+				wants = []string{"careers page", "career page", "careers site", "company website", "company site", "website", "online", "internet", "other"}
+			}
+			for _, want := range wants {
 				if option := pick(f.Options, want); want != "" && option != "" {
 					return option
 				}
@@ -384,9 +388,18 @@ func (a applicant) answer(f formfill.Field) string {
 	return ""
 }
 
+// careersPage is where a job read from the employer's own list was found.
+const careersPage = "Your careers page"
+
 func (a applicant) source() string {
 	if a.posting == nil {
 		return ""
+	}
+
+	switch a.posting.Source {
+	case "Greenhouse", "Lever", "Ashby":
+		// The employer's own page, whoever runs it for them.
+		return careersPage
 	}
 
 	return a.posting.Source

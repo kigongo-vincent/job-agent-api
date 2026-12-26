@@ -152,3 +152,21 @@ func TestAutoWritesWhatAnAdvertWantsInTheEmail(t *testing.T) {
 		t.Errorf("suggested = %+v", got)
 	}
 }
+
+func TestAJobFromTheEmployersOwnListWasFoundOnTheirCareersPage(t *testing.T) {
+	client, _ := formUser(t, "review", false, employerForm())
+	app := applyToForm(t, client)
+	url := "/api/v1/applications/" + app.ID
+	heard := []formfill.Field{
+		{ID: "text", Kind: "text", Label: "Where did you hear about this vacancy?"},
+		{ID: "pick", Kind: "choice", Label: "How did you hear about us?", Options: []string{"LinkedIn", "Job board", "Company website"}},
+	}
+	for source, want := range map[string][2]string{"Ashby": {"Your careers page", "Company website"}, "Remotive": {"Remotive", "Job board"}} {
+		if _, err := db.Table("job_postings").WhereEq("title", "DevOps Engineer").Update(client.Context(), db.Values{"source": source}); err != nil {
+			t.Fatal(err)
+		}
+		if got := answersTo(t, client, url, append(employerForm().form.Fields, heard...)...); got["text"] != want[0] || got["pick"] != want[1] {
+			t.Errorf("%s: %v", source, got)
+		}
+	}
+}
