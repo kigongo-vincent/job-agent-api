@@ -46,8 +46,13 @@ func Respond(r *web.Request, res *web.Response, err error) *web.Response {
 	}
 
 	body := map[string]any{"code": codeOf(res.Status, err), "message": web.PublicMessage(r, err)}
-	if coded, ok := errors.AsType[*Error](err); ok && coded.Fields != nil {
-		body["fields"] = coded.Fields
+	if coded, ok := errors.AsType[*Error](err); ok {
+		// These are written for the user, server trouble included. Without this
+		// that would only say "Server Error".
+		body["message"] = coded.Message
+		if coded.Fields != nil {
+			body["fields"] = coded.Fields
+		}
 	}
 	if invalid, ok := errors.AsType[*web.InputError](err); ok {
 		fields := map[string]string{}

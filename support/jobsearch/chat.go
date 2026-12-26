@@ -24,6 +24,9 @@ type Chat struct {
 	Price   *ai.Price
 }
 
+// ErrCutOff means the answer was longer than it was allowed to be.
+var ErrCutOff = errors.New("jobsearch: the model's answer was cut off")
+
 // ErrBusy means the provider's own limit was reached.
 var ErrBusy = errors.New("jobsearch: the AI provider's limit was reached")
 
@@ -72,7 +75,18 @@ func (c *Chat) About(ctx context.Context, company, role string) (string, ai.Usag
 
 // LookUp answers what an applicant asks about.
 func (c *Chat) LookUp(ctx context.Context, request string) (string, ai.Usage, error) {
-	return c.search(ctx, lookUpInstructions, request, 1500)
+	// The model's thinking counts too, so a tight limit can leave no answer.
+	text, usage, err := c.search(ctx, lookUpInstructions, request, 2500)
+	if !errors.Is(err, ErrCutOff) {
+		return text, usage, err
+	}
+	text, more, err := c.search(ctx, lookUpInstructions, request, 5000)
+	more.Input += usage.Input
+	more.Output += usage.Output
+	more.WebSearches += usage.WebSearches
+	more.Model, more.Price = usage.Model, usage.Price
+
+	return text, more, err
 }
 
 // search answers prompt from the web, in plain text.
@@ -140,7 +154,7 @@ func (c *Chat) search(ctx context.Context, system, prompt string, longest int) (
 		return "", usage, errors.New("jobsearch: the answer had no choices")
 	}
 	if out.Choices[0].FinishReason == "length" {
-		return "", usage, errors.New("jobsearch: the model's answer was cut off")
+		return "", usage, ErrCutOff
 	}
 
 	return strings.TrimSpace(citation.ReplaceAllString(out.Choices[0].Message.Content, "")), usage, nil

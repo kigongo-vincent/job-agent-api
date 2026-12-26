@@ -15,6 +15,8 @@ type fakeResearcher struct {
 	asked int
 	// request is the last thing it was asked to look up.
 	request string
+	// fails is what looking up runs into, if anything.
+	fails error
 }
 
 func (f *fakeResearcher) About(_ context.Context, company, _ string) (string, ai.Usage, error) {
@@ -24,6 +26,9 @@ func (f *fakeResearcher) About(_ context.Context, company, _ string) (string, ai
 
 func (f *fakeResearcher) LookUp(_ context.Context, request string) (string, ai.Usage, error) {
 	f.request = request
+	if f.fails != nil {
+		return "", ai.Usage{}, f.fails
+	}
 	return "Ranked 12th nationally in 2025 (UNEB).", ai.Usage{Model: "claude-opus-5-5", Input: 1_000, Output: 100, WebSearches: 1}, nil
 }
 
