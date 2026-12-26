@@ -13,11 +13,18 @@ import (
 type fakeResearcher struct {
 	fakeFinder
 	asked int
+	// request is the last thing it was asked to look up.
+	request string
 }
 
 func (f *fakeResearcher) About(_ context.Context, company, _ string) (string, ai.Usage, error) {
 	f.asked++
 	return company + " runs payments for schools.", ai.Usage{Model: "claude-opus-5-5", Input: 1_000, Output: 100, WebSearches: 1}, nil
+}
+
+func (f *fakeResearcher) LookUp(_ context.Context, request string) (string, ai.Usage, error) {
+	f.request = request
+	return "Ranked 12th nationally in 2025 (UNEB).", ai.Usage{Model: "claude-opus-5-5", Input: 1_000, Output: 100, WebSearches: 1}, nil
 }
 
 func TestAnswersAboutTheEmployerAreLookedUpOnce(t *testing.T) {

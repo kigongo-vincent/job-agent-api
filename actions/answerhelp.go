@@ -35,7 +35,7 @@ var ErrNothingToHelp = apierror.New(http.StatusUnprocessableEntity, "nothing_to_
 const helpInstructions = `You help a candidate with the questions on a job application form that couldn't be answered for them. They tell you, often roughly, what to say. You turn it into an answer for each question.
 
 Rules:
-- Use only what the candidate tells you, their profile and, for the company, <employer>. Never invent experience, grades, numbers, results, names or dates.
+- Use only what the candidate tells you, their profile, what you looked up in <chat> and, for the company, <employer>. What you looked up about a school or company says nothing about how the candidate did there. Never invent experience, grades, numbers, results, names or dates.
 - One message may settle several questions. Work out which, and answer every one it settles. Leave out the ones it doesn't.
 - If something is missing or too vague for a good answer, ask for it in reply: one short, specific question at a time. Don't ask again for what they've already said, or say they don't have.
 - When they ask for a change, give the changed answer again.

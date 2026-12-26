@@ -70,6 +70,11 @@ func (c *Chat) About(ctx context.Context, company, role string) (string, ai.Usag
 	return c.search(ctx, aboutInstructions, aboutPrompt(company, role), 1500)
 }
 
+// LookUp answers what an applicant asks about.
+func (c *Chat) LookUp(ctx context.Context, request string) (string, ai.Usage, error) {
+	return c.search(ctx, lookUpInstructions, request, 1500)
+}
+
 // search answers prompt from the web, in plain text.
 func (c *Chat) search(ctx context.Context, system, prompt string, longest int) (string, ai.Usage, error) {
 	// The answer's length counts against small plans' limits before it's written.

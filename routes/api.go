@@ -4,6 +4,7 @@ import (
 	"app/handlers/agentactivity"
 	"app/handlers/answerhelp"
 	"app/handlers/jobwebsearches"
+	"app/handlers/lookups"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -171,6 +172,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		// Every option of every list counts as a field, and a list of countries has hundreds.
 		route.Post("/applications/{application}/form-answers", formanswers.Store).Limits(web.Limits{Fields: 50_000})
 		route.Post("/applications/{application}/answer-help", answerhelp.Store).Limits(web.Limits{Fields: 50_000})
+		route.Post("/applications/{application}/lookups", lookups.Store)
 		route.Post("/applications/{application}/sent-answers", sentanswers.Store)
 		route.Post("/applications/{application}/form-outcomes", formoutcomes.Store)
 		route.Post("/applications/{application}/send-now", applicationsendnows.Store)
