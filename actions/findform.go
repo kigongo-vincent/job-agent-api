@@ -30,13 +30,15 @@ func FindForm(ctx context.Context, user *models.User, application *models.Applic
 		return place, false, nil
 	}
 
-	if how, ok := emailOn(place, application.Company); ok {
+	advert, advertises := jobfeeds.AdvertOn(place.Page, place.URL)
+	advertises = advertises && sameCompany(advert.Company, application.Company) && !formfill.HiringService(place.URL)
+	if how := applyby.Read(jobpost.Parse(advert.Body).Sections); advertises && how.Email != "" && !how.Unsure {
 		emailed, err = moveToEmail(ctx, user, application, how)
 		if emailed || err != nil {
 			return place, emailed, err
 		}
 	}
-	if place.Advert {
+	if place.Advert || advertises {
 		posting, err := postingOf(ctx, application)
 		if err != nil {
 			return place, false, err
@@ -54,18 +56,6 @@ func FindForm(ctx context.Context, user *models.User, application *models.Applic
 	}
 
 	return place, false, err
-}
-
-// emailOn reads the advert a link led to, for an address it tells people to
-// apply to. The advert must be the same company's.
-func emailOn(place formfill.Place, company string) (applyby.How, bool) {
-	advert, ok := jobfeeds.AdvertOn(place.Page, place.URL)
-	if !ok || !sameCompany(advert.Company, company) {
-		return applyby.How{}, false
-	}
-	how := applyby.Read(jobpost.Parse(advert.Body).Sections)
-
-	return how, how.Email != "" && !how.Unsure
 }
 
 func sameCompany(a, b string) bool {

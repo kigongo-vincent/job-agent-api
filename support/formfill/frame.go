@@ -49,16 +49,22 @@ func (s Sites) Find(ctx context.Context, address, origin string) Place {
 		final = at.String()
 	}
 	if u, err := url.Parse(final); err == nil && remoteBoards.MatchString(u.Hostname()) {
-		return Place{URL: address, Advert: true, Page: body}
+		return Place{URL: address, Advert: true, Framed: framable(at, header, origin), Page: body}
 	}
-	app, err := url.Parse(origin)
-	// Browsers block plain http inside an https page, and the app itself must
-	// never run in its own frame.
-	if at == nil || err != nil || app.Scheme == "https" && at.Scheme != "https" || at.Host == app.Host || !framesAllowed(header, at, app) {
+	if !framable(at, header, origin) {
 		return Place{URL: address, Page: body}
 	}
 
 	return Place{URL: at.String(), Framed: true, Page: body}
+}
+
+// framable reports whether the page at may be shown inside the app at origin.
+// Browsers block plain http inside an https page, and the app itself must
+// never run in its own frame.
+func framable(at *url.URL, header http.Header, origin string) bool {
+	app, err := url.Parse(origin)
+
+	return at != nil && err == nil && (app.Scheme != "https" || at.Scheme == "https") && at.Host != app.Host && framesAllowed(header, at, app)
 }
 
 // open gets a web page, and returns where it ended up, or nil.
@@ -93,7 +99,10 @@ var (
 	// boards print other employers' adverts, with a link to the real form.
 	boards = regexp.MustCompile(`(?i)(^|\.)(greatugandajobs|theugandanjobline)\.com$`)
 	// remoteBoards print adverts whose Apply button leads to the real form.
-	remoteBoards = regexp.MustCompile(`(?i)(^|\.)(weworkremotely\.com|remotive\.com|remoteok\.com|jobicy\.com|himalayas\.app|arbeitnow\.com|workingnomads\.com|sevenhires\.com)$`)
+	remoteBoards = regexp.MustCompile(`(?i)(^|\.)(weworkremotely\.com|remotive\.com|remoteok\.com|jobicy\.com|himalayas\.app|arbeitnow\.com|workingnomads\.com|sevenhires\.com|myjobmag\.[a-z.]+|fuzu\.com|brightermonday\.[a-z.]+)$`)
+
+	// hiring services show an employer's own form next to the advert.
+	hiring = regexp.MustCompile(`(?i)(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|recruitee\.com|breezy\.hr|bamboohr\.com|teamtailor\.com|personio\.(com|de)|myworkdayjobs\.com|jobvite\.com|icims\.com)$`)
 
 	scripts   = regexp.MustCompile(`(?is)<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->`)
 	anchor    = regexp.MustCompile(`(?is)<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>(.*?)</a>`)
@@ -203,6 +212,14 @@ func Unfillable(p Page) string {
 	}
 
 	return ""
+}
+
+// HiringService reports whether address is on a service employers take
+// applications through.
+func HiringService(address string) bool {
+	u, err := url.Parse(address)
+
+	return err == nil && hiring.MatchString(u.Hostname())
 }
 
 // Fillable reports whether address is a site the app may fill in.

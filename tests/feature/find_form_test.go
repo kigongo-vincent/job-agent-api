@@ -96,4 +96,13 @@ func TestABoardsAdvertLeadsToTheEmployersOwnForm(t *testing.T) {
 	client.Attempt(jobs.FindForm{ApplicationID: app.ID}).AssertSucceeded()
 	client.GetJSON("/api/v1/applications/"+app.ID+"/draft").AssertOK().
 		AssertJSONPath("applyUrl", "https://boards.greenhouse.io/embed/job_app?for="+slug+"&token=7")
+
+	// One that never arrived is looked up again once the user says so.
+	url := "/api/v1/applications/" + app.ID
+	pointAt(t, client, app.ID, "https://www.brightermonday.co.ug:1/listings/x")
+	client.PostJSON(url+"/form-outcomes", map[string]string{"status": "unsure"}).AssertOK()
+	client.GetJSON(url+"/form-page").AssertOK().AssertJSONPath("maybeSent", true).AssertJSONPath("advert", true)
+	client.PostJSON(url+"/form-outcomes", map[string]string{"status": "blocked", "reason": "You said it didn’t arrive."}).AssertOK()
+	client.GetJSON(url+"/form-page").AssertOK().AssertJSONPath("maybeSent", false).
+		AssertJSONPath("url", "https://boards.greenhouse.io/embed/job_app?for="+slug+"&token=7")
 }

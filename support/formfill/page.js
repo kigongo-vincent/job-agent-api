@@ -172,16 +172,29 @@
     return (outer && !UPLOAD.test(outer) && outer) || nearby(el) || name || own
   }
 
-  const NO_PRESS = /linked ?in|indeed|google|facebook|seek|xing|upload|attach|browse|cancel|back|previous|later|draft|remove|delete|add (another|more)|auto.?fill|parse|sign|log ?in|register|search|subscribe|share|copy|clear|reset|close/i
+  const NO_PRESS = /linked ?in|indeed|google|facebook|seek|xing|upload|attach|browse|cancel|back|previous|later|draft|remove|delete|add (another|more)|auto.?fill|parse|sign|log ?in|register|search|subscribe|share|copy|clear|reset|close|cookies?\b|accept all|allow all|reject all|got it|preferences|notify me|newsletter|alerts?\b/i
   const SUBMIT = /^(submit|send|apply|finish|complete|confirm)\b|submit (my |your |the )?(application|form)|send (my |your )?(application|cv)/i
   const NEXT = /^(next|continue|proceed|save (and|&) (continue|next)|review|go to)\b/i
   const buttonText = (b) => clean(b.innerText || b.value || b.getAttribute('aria-label'))
+  // Cookie banners sit on top of the page, and their buttons aren't the form's.
+  const inBanner = (b) => {
+    const box = b.closest('[id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [id*=onetrust i]')
+    return !!box && ![...box.querySelectorAll(CONTROLS)].some((el) => ['text', 'email', 'file'].includes(kindOf(el)))
+  }
+  const holdsFields = (form) => !!form && [...form.querySelectorAll(CONTROLS)].some(usable)
+  // "Apply" on an advert opens the form; only inside one does it send it.
+  const sends = (b) => SUBMIT.test(buttonText(b)) && (!/^apply\b/i.test(buttonText(b)) || holdsFields(b.closest('form')) || !!document.querySelector('input[type=file]'))
   const buttonsIn = (form) => {
-    const all = [...form.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter((b) => shown(b) && !b.closest('header, nav, footer'))
+    const all = [...form.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter((b) => shown(b) && !b.closest('header, nav, footer') && !inBanner(b))
     const ok = all.filter((b) => !NO_PRESS.test(buttonText(b)))
     const onward = ok.filter((b) => NEXT.test(buttonText(b))).pop()
-    const send = ok.filter((b) => SUBMIT.test(buttonText(b))).pop() || (onward ? null : ok.filter((b) => b.type === 'submit').pop())
+    const send = ok.filter(sends).pop() || (onward ? null : ok.filter((b) => b.type === 'submit' && holdsFields(b.form)).pop())
     return { next: onward ? tag(onward) : '', submit: send ? tag(send) : '', submitText: send ? buttonText(send) : '' }
+  }
+
+  const buttonsFor = (form) => {
+    const b = buttonsIn(form)
+    return form === document.body || b.submit || b.next ? b : buttonsIn(document.body)
   }
 
   const APPLY = /^(apply|apply (now|here|online|today|directly)|apply (for|to) (this|the) (job|role|position|vacancy)|click here to apply|start (your |my )?application|i['’]?m interested|begin application|go to application)\b.{0,25}$/i
@@ -220,16 +233,15 @@
   const read = async () => {
     const form = scope()
     const fields = await fieldsIn(form)
-    const b = buttonsIn(form)
-    const outside = form === document.body ? b : b.submit || b.next ? b : buttonsIn(document.body)
+    const b = buttonsFor(form)
     return {
       url: location.href,
       title: clean(document.title),
       heading: short(textOf(document.querySelector('h1, h2'))),
       text: short(seenText(), 6000),
       fields,
-      next: outside.next,
-      submit: outside.submit,
+      next: b.next,
+      submit: b.submit,
       links: applyLinks(),
       frames: formFrames(),
       captcha: captcha(),
@@ -337,7 +349,10 @@
   const look = (ids = []) => {
     const form = scope()
     const controls = [...form.querySelectorAll(CONTROLS)].filter(usable)
+    const b = buttonsFor(form)
     return {
+      // Without a button to go on with, it's no form to fill in.
+      goes: !!(b.next || b.submit),
       url: location.href,
       text: short(seenText(), 20000),
       about: clean(`${document.title} ${textOf(document.querySelector('h1, h2'))}`),
