@@ -21,6 +21,7 @@ var (
 	ErrCannotLookUp  = apierror.New(http.StatusServiceUnavailable, "lookup_unavailable", "Njia's AI can't search the web right now.")
 	ErrLookUpFailed  = apierror.New(http.StatusBadGateway, "lookup_failed", "The search didn't work this time. Try again in a minute.")
 	ErrLookUpBusy    = apierror.New(http.StatusTooManyRequests, "lookup_busy", "Njia's AI has reached its search limit for now. Try again in a minute.")
+	ErrLookUpTooBig  = apierror.New(http.StatusServiceUnavailable, "lookup_too_big", "Searching needs more than Njia's AI plan allows. Waiting won't help: the plan has to be upgraded.")
 	ErrLookUpSlow    = apierror.New(http.StatusGatewayTimeout, "lookup_slow", "The search took too long. Ask for one thing, such as one school by name.")
 	ErrNothingFound  = apierror.New(http.StatusNotFound, "nothing_found", "Njia found nothing reliable on that. Try again with the full name and the country.")
 	ErrPrivateLookUp = apierror.New(http.StatusUnprocessableEntity, "private_question", "That one is private, so Njia doesn't search for it.")
@@ -79,6 +80,8 @@ func LookUp(ctx context.Context, user *models.User, question string, chat []Turn
 	if err != nil {
 		slog.WarnContext(ctx, "The lookup failed.", "error", err)
 		switch {
+		case errors.Is(err, jobsearch.ErrTooBig):
+			return "", ErrLookUpTooBig
 		case errors.Is(err, jobsearch.ErrBusy):
 			return "", ErrLookUpBusy
 		case errors.Is(err, context.DeadlineExceeded) || searching.Err() != nil:

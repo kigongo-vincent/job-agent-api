@@ -33,6 +33,8 @@ func TestTheUserCanHaveSomethingLookedUp(t *testing.T) {
 		AssertJSONPath("error.message", "The search didn't work this time. Try again in a minute.")
 	web.fails = jobsearch.ErrBusy
 	client.PostJSON(url, map[string]any{"question": "Share evidence", "chat": chat}).AssertStatus(429)
+	web.fails = jobsearch.ErrTooBig
+	client.PostJSON(url, map[string]any{"question": "Share evidence", "chat": chat}).AssertStatus(503).AssertJSONPath("error.code", "lookup_too_big")
 
 	web.request = ""
 	client.PostJSON(url, map[string]any{"question": "National ID number", "chat": chat}).AssertStatus(422).AssertJSONPath("error.code", "private_question")

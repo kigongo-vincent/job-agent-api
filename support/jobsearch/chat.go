@@ -30,6 +30,10 @@ var ErrCutOff = errors.New("jobsearch: the model's answer was cut off")
 // ErrBusy means the provider's own limit was reached.
 var ErrBusy = errors.New("jobsearch: the AI provider's limit was reached")
 
+// ErrTooBig means one search alone is more than the provider's plan allows, so
+// waiting won't help.
+var ErrTooBig = fmt.Errorf("%w by a single request", ErrBusy)
+
 const (
 	groq       = "api.groq.com"
 	openRouter = "openrouter.ai"
@@ -38,6 +42,10 @@ const (
 // browsing is the Groq model that searches when the one chosen can't. Only the
 // gpt-oss models have browser search.
 const browsing = "openai/gpt-oss-120b"
+
+// spare browses too, and has limits of its own. Filling in a form can use up
+// the other one's for the minute.
+const spare = "openai/gpt-oss-20b"
 
 // CanSearch reports whether the API at a link can search the web.
 func CanSearch(baseURL string) bool {
@@ -75,12 +83,17 @@ func (c *Chat) About(ctx context.Context, company, role string) (string, ai.Usag
 
 // LookUp answers what an applicant asks about.
 func (c *Chat) LookUp(ctx context.Context, request string) (string, ai.Usage, error) {
-	// The model's thinking counts too, so a tight limit can leave no answer.
-	text, usage, err := c.search(ctx, lookUpInstructions, request, 2500)
-	if !errors.Is(err, ErrCutOff) {
+	text, usage, err := c.search(ctx, lookUpInstructions, request, 2000)
+	switch {
+	case errors.Is(err, ErrBusy) && hostOf(c.BaseURL) == groq && c.Model != spare:
+		other := *c
+		other.Model = spare
+		return other.LookUp(ctx, request)
+	case !errors.Is(err, ErrCutOff):
 		return text, usage, err
 	}
-	text, more, err := c.search(ctx, lookUpInstructions, request, 5000)
+	// The model's thinking counts too, so a tight limit can leave no answer.
+	text, more, err := c.search(ctx, lookUpInstructions, request, 4000)
 	more.Input += usage.Input
 	more.Output += usage.Output
 	more.WebSearches += usage.WebSearches
@@ -139,7 +152,10 @@ func (c *Chat) search(ctx context.Context, system, prompt string, longest int) (
 		if err == nil && out.Error != nil {
 			reason = out.Error.Message
 		}
-		if res.Status == http.StatusTooManyRequests || res.Status == http.StatusRequestEntityTooLarge {
+		if res.Status == http.StatusRequestEntityTooLarge {
+			return "", ai.Usage{}, fmt.Errorf("%w: %s", ErrTooBig, reason)
+		}
+		if res.Status == http.StatusTooManyRequests {
 			return "", ai.Usage{}, fmt.Errorf("%w: %s", ErrBusy, reason)
 		}
 		return "", ai.Usage{}, fmt.Errorf("jobsearch: status %d: %s", res.Status, reason)
