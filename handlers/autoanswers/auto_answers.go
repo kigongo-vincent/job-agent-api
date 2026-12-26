@@ -1,4 +1,4 @@
-// Package autoanswers suggests answers to the questions a draft still asks the user.
+// Package autoanswers drafts answers to the questions that wait for the user, who checks them.
 package autoanswers
 
 import (
@@ -33,10 +33,10 @@ func Store(r *web.Request) *web.Response {
 	if application.Draft == nil || application.Stage != "draft" {
 		return web.Fail(apierror.ErrNotFound)
 	}
-	answers, err := actions.AutoAnswers(r, user, &application, form.Questions)
+	suggested, err := actions.AutoAnswers(r, user, &application, form.Questions)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.JSON(map[string]any{"answers": answers})
+	return web.JSON(suggested)
 }

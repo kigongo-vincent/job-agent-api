@@ -25,6 +25,8 @@ type Form struct {
 	Next     string           `json:"next"`
 	Submit   string           `json:"submit"`
 	Password bool             `json:"password"`
+	// Auto asks for a draft of the questions left with the user, who checks it.
+	Auto bool `json:"auto"`
 }
 
 func (f *Form) Rules() validation.Rules {
@@ -55,6 +57,9 @@ func Store(r *web.Request) *web.Response {
 	if application.Stage != "draft" || actions.FormAddress(&application) == "" {
 		return web.Fail(actions.ErrFormUnavailable)
 	}
+	if form.Auto {
+		return auto(r, user, &application, form)
+	}
 	page := formfill.Page{URL: form.URL, Title: form.Title, Heading: form.Heading, Fields: form.Fields, Next: form.Next, Submit: form.Submit, Password: form.Password}
 	if reason := formfill.Unfillable(page); reason != "" {
 		return web.Fail(apierror.New(http.StatusUnprocessableEntity, "not_fillable", reason))
@@ -82,6 +87,25 @@ func Store(r *web.Request) *web.Response {
 		if f.Kind == "file" && f.Required && !slices.ContainsFunc(found.Answers, func(a formfill.Answer) bool { return a.ID == f.ID }) {
 			out.Left = append(out.Left, f.Label)
 		}
+	}
+
+	return web.JSON(out)
+}
+
+// auto drafts what was left with the user. It isn't kept: until they've checked
+// it, it isn't their answer.
+func auto(r *web.Request, user *models.User, application *models.Application, form Form) *web.Response {
+	if !formfill.Fillable(form.URL) || form.Password {
+		return web.Fail(actions.ErrFormUnavailable)
+	}
+	fields := slices.DeleteFunc(form.Fields, func(f formfill.Field) bool { return f.Value != "" })
+	found, err := actions.AutoForm(r, user, application, formfill.Page{URL: form.URL, Fields: fields})
+	if err != nil {
+		return web.Fail(err)
+	}
+	out := answers{Answers: append([]formfill.Answer{}, found.Answers...), Left: []string{}}
+	for _, q := range found.Questions {
+		out.Left = append(out.Left, q.Label)
 	}
 
 	return web.JSON(out)

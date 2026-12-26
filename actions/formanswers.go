@@ -105,7 +105,7 @@ func AnswerForm(ctx context.Context, user *models.User, application *models.Appl
 		}
 	}
 
-	written := writeFormAnswers(ctx, me, slices.DeleteFunc(slices.Clone(open), personal))
+	written := writeFormAnswers(ctx, me, slices.DeleteFunc(slices.Clone(open), personal), formInstructions)
 	for _, f := range open {
 		q := questionFor(f)
 		// The AI may answer what it wasn't asked, so check again.
@@ -517,7 +517,7 @@ Answer with one JSON object and nothing else: {"answers": {"<question id>": "<an
 
 // writeFormAnswers asks the linked AI, and returns nothing when it isn't
 // available: the user is asked instead.
-func writeFormAnswers(ctx context.Context, me applicant, fields []formfill.Field) map[string]string {
+func writeFormAnswers(ctx context.Context, me applicant, fields []formfill.Field, instructions string) map[string]string {
 	if len(fields) == 0 {
 		return nil
 	}
@@ -549,7 +549,7 @@ func writeFormAnswers(ctx context.Context, me applicant, fields []formfill.Field
 
 	ctx, cancel := context.WithTimeout(ctx, coverLetterTimeout)
 	defer cancel()
-	text, usage, err := writer.Write(ctx, formInstructions, fmt.Sprintf("<job>\n%s</job>\n\n<profile>\n%s</profile>\n\n<questions>\n%s\n</questions>", job, profileText(me.resume), asked))
+	text, usage, err := writer.Write(ctx, instructions, fmt.Sprintf("<job>\n%s</job>\n\n<profile>\n%s</profile>\n\n<questions>\n%s\n</questions>", job, profileText(me.resume), asked))
 	if recordErr := RecordAI(ctx, me.user, AIFormFilling, usage); recordErr != nil {
 		slog.WarnContext(ctx, "The form answers' cost wasn't recorded.", "error", recordErr)
 	}

@@ -4,8 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 
+	"app/actions"
 	"app/models"
 	"app/services"
 	"app/support/formfill"
@@ -79,36 +81,36 @@ func TestPersonalQuestionsAreAnsweredOnceForEveryForm(t *testing.T) {
 	}
 }
 
-func TestAutoAnswersAQuestionThatWaitsForTheUser(t *testing.T) {
-	browser := employerForm(salary, motivation,
-		formfill.Field{ID: "stack", Kind: "text", Label: "What is your main programming language?", Required: true},
-		formfill.Field{ID: "notice", Kind: "text", Label: "What is your notice period?", Required: true})
-	client, _ := formUser(t, "review", false, browser)
+func TestAutoDraftsEveryQuestionForTheUserToCheck(t *testing.T) {
+	client, _ := formUser(t, "review", false, employerForm(salary, motivation,
+		formfill.Field{ID: "notice", Kind: "text", Label: "What is your notice period?", Required: true}))
 	app := applyToForm(t, client)
 	url := "/api/v1/applications/" + app.ID
-
 	ids := map[string]string{}
 	var all []string
 	for _, q := range client.GetJSON(url + "/draft").AssertOK().JSON[models.Draft]().Questions {
 		ids[q.Label] = q.ID
 		all = append(all, q.ID)
 	}
-	client.PutJSON("/api/v1/common-answers", map[string]any{"noticePeriod": "1 month"}).AssertOK()
-	linkAI(t, client, func(system, prompt string) string {
-		if strings.Contains(prompt, "salary") {
-			t.Error("a personal question went to the AI")
-		}
-		return `{"answers": {"` + ids["What is your main programming language?"] + `": "Go", "` + ids["Expected salary"] + `": "5"}}`
-	})
-
-	got := client.PostJSON(url+"/auto-answers", map[string]any{"questions": all}).AssertOK().JSON[struct {
-		Answers map[string]string `json:"answers"`
-	}]().Answers
-	if got[ids["What is your notice period?"]] != "1 month" || got[ids["What is your main programming language?"]] != "Go" {
-		t.Errorf("answers = %v", got)
+	ask := func() actions.Suggested {
+		return client.PostJSON(url+"/auto-answers", map[string]any{"questions": all}).AssertOK().JSON[actions.Suggested]()
 	}
-	if answer, ok := got[ids["Expected salary"]]; ok {
-		t.Errorf("it made up a salary: %q", answer)
+	client.PutJSON("/api/v1/common-answers", map[string]any{"noticePeriod": "1 month"}).AssertOK()
+
+	// Without AI it still gives what the user told it.
+	if got := ask(); len(got.Answers) != 1 || got.Answers[ids["What is your notice period?"]] != "1 month" || len(got.Guesses) != 0 {
+		t.Errorf("without AI: %+v", got)
+	}
+
+	linkAI(t, client, func(system, _ string) string {
+		if !strings.Contains(system, "checks and corrects every one") {
+			return "not a letter"
+		}
+		return `{"answers": {"` + ids["Expected salary"] + `": "USD 2,500 a month", "` + ids["Why do you want this job?"] + `": "I run Go services.", "pay": "3000", "born": null}}`
+	})
+	got := ask()
+	if got.Answers[ids["Expected salary"]] != "USD 2,500 a month" || got.Answers[ids["Why do you want this job?"]] == "" || len(got.Guesses) != 2 {
+		t.Errorf("drafts = %+v", got)
 	}
 	// They're suggestions until the user saves them.
 	for _, q := range client.GetJSON(url + "/draft").AssertOK().JSON[models.Draft]().Questions {
@@ -117,4 +119,36 @@ func TestAutoAnswersAQuestionThatWaitsForTheUser(t *testing.T) {
 		}
 	}
 	client.PostJSON(url+"/auto-answers", map[string]any{"questions": []string{}}).AssertStatus(422)
+
+	// The same on the employer's own page, for what was left there.
+	born := formfill.Field{ID: "born", Kind: "text", Label: "National ID number", Required: true}
+	left := client.PostJSON(url+"/form-answers", map[string]any{"url": "https://acme.example/apply", "auto": true, "fields": []formfill.Field{salary, born}}).AssertOK().JSON[formAnswers]()
+	if len(left.Answers) != 1 || left.Answers[0].Value != "3000" || len(left.Left) != 1 || left.Left[0] != "National ID number" {
+		t.Errorf("on their form: %+v", left)
+	}
+	client.PostJSON(url+"/form-answers", map[string]any{"url": "https://www.linkedin.com/jobs/1", "auto": true, "fields": []formfill.Field{salary}}).AssertStatus(409)
+	// Without being asked to, it still never makes up a salary.
+	if plain := answersTo(t, client, url, append(employerForm().form.Fields, salary)...); plain["pay"] != "" {
+		t.Errorf("salary was made up: %v", plain)
+	}
+}
+
+func TestAutoWritesWhatAnAdvertWantsInTheEmail(t *testing.T) {
+	client, _ := formUser(t, "review", false, employerForm())
+	app := applyToForm(t, client)
+	url := "/api/v1/applications/" + app.ID
+	questions := `[{"id":"ask-1","label":"Send your application to x@y.z?","kind":"choice","options":["Yes, send it there"],"required":true,"answer":""},{"id":"ask-2","label":"Add what they ask for to your message","hint":"a project you built","kind":"choice","options":["It's in the message"],"required":true,"answer":""}]`
+	if _, err := db.Table("applications").WhereEq("id", app.ID).Update(client.Context(), db.Values{"draft": db.Raw("jsonb_set(draft::jsonb, '{questions}', '" + strings.ReplaceAll(questions, "'", "''") + "'::jsonb)")}); err != nil {
+		t.Fatal(err)
+	}
+	linkAI(t, client, func(_, prompt string) string {
+		if !strings.Contains(prompt, "a project you built") {
+			return "not a letter"
+		}
+		return `{"answers": {"ask-2": "I built a deployment tool in Go."}}`
+	})
+	got := client.PostJSON(url+"/auto-answers", map[string]any{"questions": []string{"ask-1", "ask-2"}}).AssertOK().JSON[actions.Suggested]()
+	if got.Message != "I built a deployment tool in Go." || got.Answers["ask-1"] != "Yes, send it there" || got.Answers["ask-2"] != "It's in the message" {
+		t.Errorf("suggested = %+v", got)
+	}
 }
