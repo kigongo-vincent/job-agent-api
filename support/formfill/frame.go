@@ -137,10 +137,11 @@ func applyLink(page string, at *url.URL) string {
 	return ""
 }
 
-// framesAllowed reads the headers the way browsers do: frame-ancestors wins
-// over X-Frame-Options, and every policy must agree.
+// framesAllowed reports whether every policy lets app show the page. By the
+// standard, frame-ancestors overrides X-Frame-Options, but Ashby sends some
+// employers' pages with both, disagreeing, and Chrome was seen to refuse one. A
+// new tab always works, so any refusal counts.
 func framesAllowed(h http.Header, page, app *url.URL) bool {
-	found := false
 	for _, header := range h.Values("Content-Security-Policy") {
 		for _, policy := range strings.Split(header, ",") {
 			for _, directive := range strings.Split(policy, ";") {
@@ -148,7 +149,6 @@ func framesAllowed(h http.Header, page, app *url.URL) bool {
 				if len(words) == 0 || !strings.EqualFold(words[0], "frame-ancestors") {
 					continue
 				}
-				found = true
 				ok := false
 				for _, source := range words[1:] {
 					ok = ok || sourceMatches(strings.ToLower(source), page, app)
@@ -163,7 +163,7 @@ func framesAllowed(h http.Header, page, app *url.URL) bool {
 
 	// Browsers ignore values they don't know, such as ALLOW-FROM.
 	options := strings.ToLower(strings.Join(h.Values("X-Frame-Options"), ","))
-	return found || !strings.Contains(options, "deny") && !strings.Contains(options, "sameorigin")
+	return !strings.Contains(options, "deny") && !strings.Contains(options, "sameorigin")
 }
 
 // sourceMatches reports whether a frame-ancestors source covers app. A rare

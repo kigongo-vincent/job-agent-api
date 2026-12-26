@@ -23,7 +23,8 @@ func TestFramesAllowed(t *testing.T) {
 		{"", "default-src 'self'", true},
 		{"", "frame-ancestors 'none'", false},
 		{"", "default-src *; frame-ancestors 'self'", false},
-		{"DENY", "frame-ancestors *", true},
+		// Ashby sends this for some employers, and Chrome refused it.
+		{"DENY", "frame-ancestors *", false},
 		{"", "frame-ancestors https:", true},
 		{"", "frame-ancestors https://*.njia.test", true},
 		{"", "frame-ancestors app.njia.test", true},
