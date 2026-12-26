@@ -12,16 +12,18 @@ import (
 // how the agent behaves, and how far onboarding got.
 type Workspace struct {
 	model.Model
-	ID             string             `json:"id" db:",ulid"`
-	UserID         int64              `json:"-"`
-	Resume         *db.JSON[Resume]   `json:"resume"`
-	Market         *db.JSON[Market]   `json:"market"`
-	Search         *db.JSON[Search]   `json:"search"`
-	Settings       *db.JSON[Settings] `json:"settings"`
-	OnboardingStep string             `json:"onboardingStep" db:",default"`
-	OnboardingDone db.JSON[[]string]  `json:"onboardingDone" db:",default"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
+	ID       string             `json:"id" db:",ulid"`
+	UserID   int64              `json:"-"`
+	Resume   *db.JSON[Resume]   `json:"resume"`
+	Market   *db.JSON[Market]   `json:"market"`
+	Search   *db.JSON[Search]   `json:"search"`
+	Settings *db.JSON[Settings] `json:"settings"`
+	// CommonAnswers is nil until the user has given some.
+	CommonAnswers  *db.JSON[CommonAnswers] `json:"-"`
+	OnboardingStep string                  `json:"onboardingStep" db:",default"`
+	OnboardingDone db.JSON[[]string]       `json:"onboardingDone" db:",default"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
 }
 
 // OnboardingSteps are the onboarding screens, in order.
@@ -87,6 +89,37 @@ func (w *Workspace) SettingsOr() Settings {
 		Blocklist:     []string{},
 		Notifications: Notifications{Drafts: true, Sent: true, Replies: true, Interviews: true, DailyDigest: false},
 	}
+}
+
+// AnswersOr returns what the user answers on every form, or nothing yet.
+func (w *Workspace) AnswersOr() CommonAnswers {
+	if w.CommonAnswers != nil {
+		return w.CommonAnswers.V
+	}
+
+	return CommonAnswers{WorkCountries: []string{}, SalaryCurrency: "USD"}
+}
+
+// CommonAnswers are the personal things most forms ask, which nobody may guess.
+// Whatever is empty is asked each time.
+type CommonAnswers struct {
+	PreferredName string `json:"preferredName"`
+	Nationality   string `json:"nationality"`
+	// WorkCountries are where they may work without sponsorship.
+	WorkCountries []string `json:"workCountries"`
+	NoticePeriod  string   `json:"noticePeriod"`
+	// SalaryAmount is a month's pay before tax.
+	SalaryAmount   *int64 `json:"salaryAmount"`
+	SalaryCurrency string `json:"salaryCurrency"`
+	Relocate       string `json:"relocate"`
+	Travel         string `json:"travel"`
+	Gender         string `json:"gender"`
+	// KeepPrivate picks "prefer not to say" for ethnicity, disability and such.
+	KeepPrivate bool `json:"keepPrivate"`
+	// AgreePrivacy accepts the privacy notice a form can't be sent without.
+	AgreePrivacy bool `json:"agreePrivacy"`
+	// AllEmployers means the profile lists everyone they've worked for.
+	AllEmployers bool `json:"allEmployers"`
 }
 
 // Resume is the structured profile built from a CV or typed in during onboarding.

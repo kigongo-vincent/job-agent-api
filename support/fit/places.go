@@ -139,3 +139,15 @@ func allows(text, code string, utc int) Answer {
 
 	return Unknown
 }
+
+// NamesPlace reports whether a text names a country or region.
+func NamesPlace(text string) bool { return len(placesIn(text)) > 0 }
+
+// Covers reports whether a text names the country, or a region it's in.
+func Covers(text, country string) bool {
+	in := placesIn(country)
+
+	return slices.ContainsFunc(placesIn(text), func(p place) bool {
+		return slices.ContainsFunc(in, func(c place) bool { return c.code != "" && p.holds(c.code) })
+	})
+}

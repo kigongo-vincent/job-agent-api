@@ -65,6 +65,17 @@
   }
   const hintOf = (el) => short(named(el.getAttribute('aria-describedby')), 200)
   const mustFill = (el, label) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$|\*|\(required\)/i.test(label)
+  // Some sites draw the star with CSS, so the words don't have it.
+  const starred = (el) => !!el && (/(^|[\s_-])required([\s_-]|$)/i.test(el.getAttribute('class') || '') || ['::before', '::after'].some((p) => /[*✱]/.test(getComputedStyle(el, p).content)))
+  const headingOf = (els) => {
+    let around = els[0].parentElement
+    while (around && !els.every((e) => around.contains(e))) around = around.parentElement
+    for (let e = around, up = 0; e && up < 3; e = e.parentElement, up++) {
+      const own = [...e.querySelectorAll('legend, label, h3, h4')].filter((l) => !els.some((o) => l.contains(o) || [...(o.labels || [])].includes(l)))
+      if (own.length) return own.length === 1 ? own[0] : null
+    }
+    return null
+  }
   const tidy = (label) => short(clean(label.replace(/\(required\)/gi, '').replace(/[*✱]/g, '').replace(/\(\s*\)/g, '').replace(/\s*:\s*$/, '')))
 
   const CONTROLS = 'input, select, textarea, [role=radio], [role=checkbox]'
@@ -76,7 +87,8 @@
     if (skipped.has(kind) || el.disabled || el.readOnly && !isCombo(el)) return false
     if (el.closest('header, nav, footer, [aria-hidden=true], [role=search]') && kind !== 'file') return false
     // Pages hide the real file, radio and tick inputs behind styled ones.
-    if (kind === 'file') return true
+    // A site's own CV reader would type over the answers.
+    if (kind === 'file') return !el.closest('[class*=autofill i]')
     if (kind === 'radio' || kind === 'checkbox') return shown(el) || [...(el.labels || [])].some(shown)
     return shown(el) && (isCombo(el) || !seeThrough(el))
   }
@@ -98,11 +110,15 @@
   const openCombo = async (el) => {
     const box = el.closest('[class*=control]') || el
     el.focus()
+    // React opens its lists only once it has noticed the focus.
+    await wait(30)
     box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
     if (box === el) el.click()
     for (let i = 0; i < 8; i++) {
       await wait(60)
       if (optionsShown(el).length) return optionsShown(el)
+      // Greenhouse opens its lists on the way up.
+      if (i === 1) box.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }))
     }
     return []
   }
@@ -130,7 +146,7 @@
         if (kind === 'radio' || group.length > 1) {
           const label = groupLabel(group)
           const options = group.map((o) => ({ id: tag(o), text: tidy(ownLabel(o) || clean(o.value)) })).filter((o) => o.text)
-          fields.push({ id: options.length ? options[0].id : tag(el), kind: kind === 'radio' ? 'choice' : 'many', label: tidy(label), hint: '', required: group.some((o) => mustFill(o, '')) || /\*|\(required\)/i.test(label), options: options.map((o) => o.text), refs: options.map((o) => o.id), name: el.name || '', value: clean(group.filter((o) => o.checked || o.getAttribute('aria-checked') === 'true').map(ownLabel).join(', ')) })
+          fields.push({ id: options.length ? options[0].id : tag(el), kind: kind === 'radio' ? 'choice' : 'many', label: tidy(label), hint: '', required: group.some((o) => mustFill(o, '')) || /\*|\(required\)/i.test(label) || starred(headingOf(group)), options: options.map((o) => o.text), refs: options.map((o) => o.id), name: el.name || '', value: clean(group.filter((o) => o.checked || o.getAttribute('aria-checked') === 'true').map(ownLabel).join(', ')) })
           continue
         }
         const label = ownLabel(el) || nearby(el)
@@ -138,7 +154,7 @@
         continue
       }
       const label = kind === 'file' ? groupFileLabel(el) : labelOf(el)
-      const field = { id: tag(el), kind, label: tidy(label), hint: hintOf(el) || (el.placeholder && el.placeholder !== label ? short(clean(el.placeholder), 120) : ''), required: mustFill(el, label), options: [], refs: [], name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '', accept: el.accept || '', max: el.maxLength > 0 ? el.maxLength : 0, value: kind === 'file' ? (el.files.length ? 'yes' : '') : clean(el.value) }
+      const field = { id: tag(el), kind, label: tidy(label), hint: hintOf(el) || (el.placeholder && el.placeholder !== label ? short(clean(el.placeholder), 120) : ''), required: mustFill(el, label) || [...(el.labels || [])].some(starred), options: [], refs: [], name: el.name || el.id || '', auto: el.getAttribute('autocomplete') || '', accept: el.accept || '', max: el.maxLength > 0 ? el.maxLength : 0, value: kind === 'file' ? (el.files.length ? 'yes' : '') : clean(el.value) }
       if (kind === 'select') {
         const real = [...el.options].filter((o) => o.value !== '' && !o.disabled && !/^(please )?(select|choose)\b|^-+/i.test(clean(o.text)))
         field.kind = el.multiple ? 'many' : 'choice'

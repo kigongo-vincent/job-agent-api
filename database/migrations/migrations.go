@@ -30,4 +30,5 @@ var All = []db.Migration{
 	{Name: "2026_12_19_000020_store_whole_postings", Run: storeWholePostings},
 	{Name: "2026_12_19_000021_explain_matches", Run: explainMatches},
 	{Name: "2026_12_19_000022_store_how_to_apply", Run: storeHowToApply},
+	{Name: "2026_12_26_000023_store_common_answers", Run: storeCommonAnswers},
 }

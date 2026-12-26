@@ -32,7 +32,9 @@ import (
 	"app/handlers/applications"
 	"app/handlers/applicationsendnows"
 	"app/handlers/applicationsends"
+	"app/handlers/autoanswers"
 	"app/handlers/checklistitems"
+	"app/handlers/commonanswers"
 	"app/handlers/coverletterfiles"
 	"app/handlers/coverletters"
 	"app/handlers/cvreadings"
@@ -131,6 +133,8 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/writing-improvements", writingimprovements.Store)
 		route.Get("/preferences", preferences.Show)
 		route.Put("/preferences", preferences.Update)
+		route.Get("/common-answers", commonanswers.Show)
+		route.Put("/common-answers", commonanswers.Update)
 
 		route.Get("/documents", documents.Index)
 		route.Post("/documents", documents.Store)
@@ -161,6 +165,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Post("/applications/{application}/form", applicationforms.Store)
 		route.Get("/applications/{application}/form/picture", applicationforms.Show)
 		route.Get("/applications/{application}/form-page", formpages.Show)
+		route.Post("/applications/{application}/auto-answers", autoanswers.Store)
 		route.Post("/applications/{application}/form-answers", formanswers.Store)
 		route.Post("/applications/{application}/form-outcomes", formoutcomes.Store)
 		route.Post("/applications/{application}/send-now", applicationsendnows.Store)

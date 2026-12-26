@@ -19,6 +19,7 @@ import (
 
 	"app/models"
 	"app/services"
+	"app/support/fit"
 	"app/support/formfill"
 	"app/support/markets"
 )
@@ -57,6 +58,10 @@ func AnswerForm(ctx context.Context, user *models.User, application *models.Appl
 	if err != nil {
 		return FormAnswers{}, err
 	}
+	workspace, err := WorkspaceOf(ctx, user)
+	if err != nil {
+		return FormAnswers{}, err
+	}
 	posting, err := postingOf(ctx, application)
 	if err != nil {
 		return FormAnswers{}, err
@@ -65,7 +70,7 @@ func AnswerForm(ctx context.Context, user *models.User, application *models.Appl
 	if err != nil {
 		return FormAnswers{}, err
 	}
-	me := applicant{user: user, resume: resume, application: application, posting: posting, today: date.Now(ctx)}
+	me := applicant{user: user, resume: resume, answers: workspace.AnswersOr(), application: application, posting: posting, today: date.Now(ctx)}
 	out := FormAnswers{Ready: true}
 	draft := application.Draft.V
 
@@ -94,7 +99,8 @@ func AnswerForm(ctx context.Context, user *models.User, application *models.Appl
 			out.Questions = append(out.Questions, q)
 			continue
 		}
-		if f.Required || f.Kind == "long" {
+		// Optional ones are worth an answer too, but not worth asking the user.
+		if f.Required || !personal(f) {
 			open = append(open, f)
 		}
 	}
@@ -163,7 +169,8 @@ func (o *FormAnswers) put(f formfill.Field, value string) bool {
 
 // attach uploads the document a file field asks for.
 func (o *FormAnswers) attach(ctx context.Context, user *models.User, draft models.Draft, f formfill.Field) error {
-	if f.Value != "" {
+	// A site's own CV reader would type over the answers.
+	if f.Value != "" || !f.Required && regexp.MustCompile(`(?i)auto.?fill|parse`).MatchString(f.Label) {
 		return nil
 	}
 	kind := fileKind(f)
@@ -244,10 +251,10 @@ var (
 	unfilled = regexp.MustCompile(`\[[A-Za-z][A-Za-z /']+\]`)
 
 	// aboutOthers are questions whose "name" or "phone" isn't the applicant's.
-	aboutOthers = regexp.MustCompile(`(?i)refer(ee|ence|red|ral)|emergency|next of kin|supervisor|manager|spouse|parent|guardian|school|university|institution|\bwho\b`)
+	aboutOthers = regexp.MustCompile(`(?i)\brefer(ee|ence|red|ral)|emergency|next of kin|supervisor|manager|spouse|parent|guardian|school|university|institution|\bwho\b`)
 
 	// personalMatters are the applicant's alone to answer.
-	personalMatters = regexp.MustCompile(`(?i)birth|\bage\b|how old|gender|\bsex\b|pronoun|\brace\b|ethnic|tribe|religio|marital|married|children|pregnan|disab|veteran|military|health|medical|sexual|nationality|citizen|national id|\bnin\b|passport|\btin\b|social security|salary|compensation|remuneration|\bpay\b|\bwage|\brate\b|notice period|start date|when can you (start|join)|available (to start|from)|availability|visa|sponsor|work permit|authori[sz]ed to work|right to work|eligible to work|legally|criminal|convict|felony|arrest|background check|drug|relative|relat(ed|ionship) to|conflict of interest|political|union|relocat|consent|agree|acknowledge|certify|declare|confirm|privacy|terms|signature|initials|bank|account number|address|postal|zip|emergency|kin|refer(ee|ence|red)|previously (worked|employed|applied)|worked (here|for us|at this)`)
+	personalMatters = regexp.MustCompile(`(?i)birth|\bage\b|how old|gender|\bsex\b|pronoun|\brace\b|ethnic|tribe|religio|marital|married|children|pregnan|disab|veteran|military|health|medical|sexual|nationality|citizen|national id|\bnin\b|passport|\btin\b|social security|salary|compensation|remuneration|\bpay\b|\bwage|\brate\b|notice period|start date|when can you (start|join)|available (to start|from)|availability|visa|sponsor|work permit|authori[sz]ed to work|right to work|eligible to work|legally|criminal|convict|felony|arrest|background check|drug|relative|relat(ed|ionship) to|conflict of interest|political|union|relocat|consent|agree|acknowledge|certify|declare|confirm|privacy|terms|signature|initials|bank|account number|address|postal|zip|emergency|kin|\brefer(ee|ence|red)|previously (worked|employed|applied)|worked (here|for us|at this)`)
 )
 
 // personal reports whether only the applicant may answer f.
@@ -259,6 +266,7 @@ func personal(f formfill.Field) bool {
 type applicant struct {
 	user        *models.User
 	resume      models.Resume
+	answers     models.CommonAnswers
 	application *models.Application
 	posting     *models.JobPosting
 	today       time.Time
@@ -272,11 +280,31 @@ func (a applicant) answer(f formfill.Field) string {
 	first, last := splitName(cmp.Or(r.FullName, a.user.Name))
 	country, _ := markets.Find(r.CountryCode)
 
+	if value := a.common(f); value != "" {
+		return value
+	}
+	switch {
+	case is(`authori|sponsor|relocat|\bvisa\b|nationality|citizen|passport`):
+		return ""
+	case is(`^are you (currently )?(located|based|living|resident|residing) in\b`) && fit.NamesPlace(f.Label) && country.Name != "":
+		return yesNo(f, map[bool]string{true: "yes", false: "no"}[fit.Covers(f.Label, country.Name)])
+	case is(`^country( of residence)?$|countr(y|ies)\b.*\b(resid|live|living|based|located|currently work|work from)|\b(resid|live|living|based|located)\w*\b.*\bcountry\b`) && !is(`^(do|are|have|can|will) you`) && f.Kind != "tick":
+		return countryOption(f.Options, country.Name)
+	case is(`where are you (currently )?(based|located|living)`) && f.Kind == "combo" && len(f.Options) == 0:
+		return r.City
+	case is(`^(school|university|college|institution)( name| attended)?$`) && len(r.Education) > 0:
+		return r.Education[0].School
+	case is(`^(highest )?(degree|level of education|education level)( type| obtained)?$`) && len(r.Education) > 0:
+		return degreeOption(f.Options, r.Education[0].Degree)
+	case is(`^(discipline|major|field of study|course( of study)?)$`) && len(r.Education) > 0:
+		return subjectOption(f.Options, r.Education[0].Degree)
+	}
+
 	if len(f.Options) > 0 {
 		switch {
-		case f.Auto == "country" || f.Auto == "country-name" || is(`^country( of residence)?$|country .*(based|live|reside|located)`):
+		case f.Auto == "country" || f.Auto == "country-name" || is(`^country$`):
 			return country.Name
-		case is(`how did you (hear|find|learn)|where did you (hear|find|see)|^source$`):
+		case is(`how did you (first )?(hear|find|learn)|where did you (first )?(hear|find|see)|^source$`):
 			for _, want := range []string{a.source(), "job board", "job site", "online", "internet", "website", "other"} {
 				if option := pick(f.Options, want); want != "" && option != "" {
 					return option
@@ -314,16 +342,21 @@ func (a applicant) answer(f formfill.Field) string {
 		return cmp.Or(r.Email, a.user.Email)
 	case f.Kind == "tel" || is(`(phone|mobile|telephone|whatsapp|cell|contact) ?(number|no\b|$)`):
 		return r.Phone
+	case is(`preferred (first )?name|name\b.*\bprefer|prefer\w* to be (called|addressed)|what should we call`):
+		if a.answers.PreferredName == "" && !f.Required {
+			return ""
+		}
+		return cmp.Or(a.answers.PreferredName, first)
+	case is(`twitter|\bx (profile|url|link|handle)`):
+		return cmp.Or(a.link("twitter"), a.link("//x.com"))
 	case is(`(first|given|fore) ?name`):
 		return first
-	case is(`middle name|preferred name|maiden|nick ?name|former name`):
+	case is(`middle name|maiden|nick ?name|former name`):
 		return ""
 	case is(`(last|family|sur) ?name`):
 		return last
 	case is(`^(your |full |legal |candidate |applicant |complete )*(names?)\b`):
 		return strings.TrimSpace(first + " " + last)
-	case is(`^country( of residence)?$`):
-		return country.Name
 	case is(`^(current )?(city|town)`):
 		return r.City
 	case is(`^(current |your )?location|where (are you|do you) .*(based|live|located)`):
@@ -342,7 +375,7 @@ func (a applicant) answer(f formfill.Field) string {
 		if letter := a.application.Draft.V.CoverLetter; letter != nil {
 			return letter.Text
 		}
-	case is(`how did you (hear|find|learn)|where did you (hear|find|see)`):
+	case is(`how did you (first )?(hear|find|learn)|where did you (first )?(hear|find|see)`):
 		return a.source()
 	case is(`^(today.s )?date$`):
 		return a.today.Format(time.DateOnly)
@@ -364,6 +397,48 @@ func (a applicant) link(about string) string {
 		if l.URL != "" && strings.Contains(strings.ToLower(l.Label+" "+l.URL), about) {
 			return l.URL
 		}
+	}
+
+	return ""
+}
+
+// degreeOption is the list's name for a degree: "BSc Physics" is a Bachelor's.
+func degreeOption(options []string, degree string) string {
+	if len(options) == 0 {
+		return degree
+	}
+	if option := pick(options, degree); option != "" {
+		return option
+	}
+	for _, level := range []struct{ held, listed string }{
+		{`(?i)ph\.?d|doctor`, `(?i)ph\.?d|doctor of philosophy|doctorate`},
+		{`(?i)\bmba\b`, `(?i)\bm\.?b\.?a\b`},
+		{`(?i)master|\bm\.?(sc|a|eng|phil)\b`, `(?i)master('s|s)? ?(degree)?$`},
+		{`(?i)bachelor|\bb\.?(sc|a|eng|com|tech|it|ed|ba)\b`, `(?i)bachelor('s|s)? ?(degree)?$`},
+		{`(?i)associate`, `(?i)associate`},
+		{`(?i)high school|a.?level|uace`, `(?i)high school`},
+	} {
+		if regexp.MustCompile(level.held).MatchString(degree) {
+			return only(options, regexp.MustCompile(level.listed))
+		}
+	}
+
+	return ""
+}
+
+// subjectOption is what a degree was in.
+func subjectOption(options []string, degree string) string {
+	best := ""
+	for _, o := range options {
+		if len(o) > len(best) && strings.Contains(strings.ToLower(degree), strings.ToLower(o)) {
+			best = o
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if m := regexp.MustCompile(`(?i)\bin (.+)$|^\S*(?:bsc|ba|msc|ma|beng|meng|bcom|btech)\.? (.+)$`).FindStringSubmatch(degree); m != nil && len(options)%60 == 0 {
+		return strings.TrimSpace(m[1] + m[2])
 	}
 
 	return ""
