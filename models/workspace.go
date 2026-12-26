@@ -192,7 +192,17 @@ type Autonomy struct {
 	Threshold int              `json:"threshold"`
 	Channels  AutonomyChannels `json:"channels"`
 	DailyCap  int              `json:"dailyCap"`
+	// Pick is how closely a job must match before the agent picks it itself.
+	Pick string `json:"pick"`
 }
+
+// The values of Autonomy.Pick. Empty is the same as balanced.
+const (
+	PickBroad    = "broad"
+	PickBalanced = "balanced"
+	PickClose    = "close"
+	PickExact    = "exact"
+)
 
 type AutonomyChannels struct {
 	Email bool `json:"email"`

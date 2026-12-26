@@ -22,6 +22,12 @@
     return false
   }
 
+  // When the user last touched this page. Njia's own events aren't trusted ones.
+  if (!globalThis.njiaTouch) {
+    const touch = (globalThis.njiaTouch = { at: 0 })
+    for (const type of ['pointerdown', 'keydown']) addEventListener(type, (e) => e.isTrusted && (touch.at = Date.now()), true)
+  }
+
   let next = 0
   const tag = (el) => {
     if (!el.dataset.njia) {
@@ -142,7 +148,8 @@
     if (el.getAttribute('aria-expanded') === 'true') el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
   }
 
-  const fieldsIn = async (form) => {
+  // Quiet, it opens no lists: the user is on the page.
+  const fieldsIn = async (form, quiet = false) => {
     const fields = []
     const grouped = new Set()
     const controls = [...form.querySelectorAll(CONTROLS)].filter(usable)
@@ -181,6 +188,7 @@
         const real = [...el.options].filter((o) => o.value !== '' && !o.disabled && !/^(please )?(select|choose)\b|^-+/i.test(clean(o.text)))
         field.kind = el.multiple ? 'many' : 'choice'
         field.options = real.map((o) => clean(o.text))
+        field.value = clean([...el.selectedOptions].map((o) => o.text).join(', '))
         // Without a blank option, the first one is only the browser's default.
         if (!real.some((o) => o.selected) || (el.selectedIndex === 0 && !el.options[0].defaultSelected)) field.value = ''
       } else if (isCombo(el)) {
@@ -188,7 +196,7 @@
         const chosen = el.closest('[class*=control]')
         const value = chosen && chosen.querySelector('[class*=singleValue], [class*=single-value]')
         field.value = value ? textOf(value) : clean(el.value)
-        if (!field.value) {
+        if (!field.value && !quiet) {
           field.options = (await openCombo(el)).map(textOf).filter(Boolean).slice(0, 60)
           await closeCombo(el)
         }
@@ -287,6 +295,11 @@
       problems: problems(form),
     }
   }
+
+  // What's in the form as it's sent. Quiet reading never waits, so it's done
+  // before the page's own code clears anything.
+  const given = async () =>
+    (await fieldsIn(scope(), true)).filter((f) => f.value && !['file', 'password'].includes(f.kind)).map(({ label, kind, value }) => ({ label, kind, value: value.slice(0, 5000) }))
 
   const put = (el, value) => {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
@@ -407,9 +420,10 @@
       labels: controls.map((el) => (kindOf(el) === 'email' ? 'email ' : '') + labelOf(el)),
       file: controls.some((el) => kindOf(el) === 'file'),
       blank: ids.filter(blank).length,
+      touched: globalThis.njiaTouch.at,
       typing: !!document.activeElement && document.activeElement.matches('input, select, textarea'),
     }
   }
 
-  return { read, look, fill, press }
+  return { read, look, fill, press, given }
 })()

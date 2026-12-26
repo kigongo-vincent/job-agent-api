@@ -60,7 +60,7 @@ type Result struct {
 
 const (
 	// guessed is the most a job scores when its advert doesn't say enough to
-	// judge. It stays below the score the agent applies on its own at.
+	// judge. The agent only applies to those by itself if asked to pick broadly.
 	guessed = 55
 	// offCore is the most a job scores without the skill it's built around.
 	offCore = 50

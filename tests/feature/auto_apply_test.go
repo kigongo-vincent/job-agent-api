@@ -128,3 +128,27 @@ func TestPausingHoldsWhatTheAgentQueued(t *testing.T) {
 	client.Attempt(jobs.AutoApply{UserID: user.ID}).AssertSucceeded()
 	client.AssertDatabaseHas("applications", map[string]any{"id": app.ID, "stage": "submitted"})
 }
+
+func TestTheAgentIsAsPickyAsAsked(t *testing.T) {
+	for pick, applies := range map[string]bool{"broad": true, "": true, "close": true, "exact": false} {
+		t.Run("pick "+pick, func(t *testing.T) {
+			client, user := autonomousUser(t, "autonomous")
+			queuetest.New(client)
+			client.PutJSON("/api/v1/settings", map[string]any{
+				"autonomy": map[string]any{"level": "autonomous", "threshold": 85, "pick": pick, "channels": map[string]bool{"email": true, "forms": false}, "dailyCap": 10},
+				"paused":   false, "weeklyCap": 40, "undoMinutes": 10, "blocklist": []string{}, "notifications": map[string]bool{},
+			}).AssertOK()
+			// The right role, but not every skill...
+			if _, err := db.Table("job_matches").WhereRaw("job_posting_id in (select id from job_postings where title = 'Frontend Developer')").Update(client.Context(), db.Values{
+				"checks": `[{"name":"Role","answer":"yes","text":""},{"name":"Skills","answer":"partly","text":""}]`,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			client.Attempt(jobs.AutoApply{UserID: user.ID}).AssertSucceeded()
+			if _, ok := applicationTo(t, client, "Frontend Developer"); ok != applies {
+				t.Fatalf("applied: %v, want %v", ok, applies)
+			}
+		})
+	}
+}

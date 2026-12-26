@@ -25,10 +25,42 @@ func AutoScore(a models.Autonomy) (int, bool) {
 	case "threshold":
 		return a.Threshold, true
 	case "autonomous":
-		return GoodMatch, true
+		return pickScore(a.Pick), true
 	}
 
 	return 0, false
+}
+
+// pickScore is the lowest fit for how picky the user wants the agent to be. A
+// score they set themselves goes before it.
+func pickScore(pick string) int {
+	switch pick {
+	case models.PickBroad:
+		return FairMatch
+	case models.PickClose:
+		return 70
+	case models.PickExact:
+		return 80
+	}
+
+	return GoodMatch
+}
+
+// pickRule is what else a job match must meet, whatever its score: a high one
+// can hide a role or level that's a bit off.
+func pickRule(pick string) string {
+	var settled []string
+	switch pick {
+	case models.PickClose:
+		settled = []string{"Role", "Level"}
+	case models.PickExact:
+		settled = []string{"Role", "Level", "Skills", "Experience"}
+	default:
+		return "true"
+	}
+
+	return fmt.Sprintf(`not exists (select 1 from jsonb_array_elements(checks) c
+		where c->>'name' in ('%s') and c->>'answer' in ('partly', 'no'))`, strings.Join(settled, "', '"))
 }
 
 // SendsAlone reports whether the user lets the agent email without asking.
@@ -149,6 +181,7 @@ func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, li
 		WhereEq("user_id", user.ID).
 		WhereIn("state", []string{"new", "saved"}).
 		WhereGe("score", score).
+		WhereRaw(pickRule(s.Autonomy.Pick)).
 		WhereNull("blocker").
 		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
 		WhereRaw("job_posting_id not in (select job_posting_id from applications where user_id = ? and job_posting_id is not null)", user.ID).
@@ -242,6 +275,7 @@ func stillFits(ctx context.Context, user *models.User, s models.Settings, applic
 		WhereEq("user_id", user.ID).
 		WhereEq("job_posting_id", *application.JobPostingID).
 		WhereGe("score", score).
+		WhereRaw(pickRule(s.Autonomy.Pick)).
 		WhereNull("blocker").
 		WhereRaw(`job_posting_id in (select id from job_postings where jsonb_array_length(flags) = 0 and (deadline is null or deadline > ?))`, date.Now(ctx)).
 		Exists(ctx)

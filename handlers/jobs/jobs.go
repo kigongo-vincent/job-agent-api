@@ -23,10 +23,12 @@ import (
 var tabs = []string{"all", "new", "saved", "flagged"}
 
 type Filters struct {
-	Filter       string `json:"filter"`
-	Q            string `json:"q"`
-	WorkModes    string `json:"workModes"`
-	Channels     string `json:"channels"`
+	Filter    string `json:"filter"`
+	Q         string `json:"q"`
+	WorkModes string `json:"workModes"`
+	Channels  string `json:"channels"`
+	// Ways are how to apply: njia, email, site, board, or self.
+	Ways         string `json:"ways"`
 	MinScore     int    `json:"minScore"`
 	Posted       string `json:"posted"`
 	SalaryListed bool   `json:"salaryListed"`
@@ -198,6 +200,9 @@ func inTab(job actions.Job, tab string) bool {
 	return job.State != "skipped"
 }
 
+// wayOf groups what applying takes, as actions.Ease says, for the filter.
+var wayOf = map[string]string{"form": "njia", "email": "email", "site": "site", "advert": "board", "account": "board", "self": "self", "hand": "self", "email_page": "self"}
+
 func (f Filters) keeps(job actions.Job, now time.Time) bool {
 	if q := strings.ToLower(strings.TrimSpace(f.Q)); q != "" {
 		haystack := append([]string{job.Title, job.Company, job.Location}, append(job.Matched, job.Missing...)...)
@@ -209,6 +214,9 @@ func (f Filters) keeps(job actions.Job, now time.Time) bool {
 		return false
 	}
 	if channels := split(f.Channels); len(channels) > 0 && !slices.Contains(channels, job.Channel) {
+		return false
+	}
+	if ways := split(f.Ways); len(ways) > 0 && !slices.Contains(ways, wayOf[job.Ease]) {
 		return false
 	}
 	if job.Score < f.MinScore {

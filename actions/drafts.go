@@ -361,9 +361,8 @@ func earlierAnswers(ctx context.Context, user *models.User) (given, error) {
 	var answers given
 	for _, application := range earlier {
 		for _, q := range application.Draft.V.Questions {
-			// A long answer on a form is usually about that employer.
-			personal := q.Kind != "long" || !strings.HasPrefix(q.ID, formPrefix)
-			if strings.TrimSpace(q.Answer) != "" && q.By != "ai" && personal && !strings.HasPrefix(q.ID, askPrefix) {
+			suits := !strings.HasPrefix(q.ID, formPrefix) || reusable(q, application.Company)
+			if strings.TrimSpace(q.Answer) != "" && q.By != "ai" && suits && !strings.HasPrefix(q.ID, askPrefix) {
 				answers = append(answers, q)
 			}
 		}
@@ -376,7 +375,7 @@ func earlierAnswers(ctx context.Context, user *models.User) (given, error) {
 // of them counts.
 func (g given) to(id, label string, options []string) string {
 	for _, q := range g {
-		if q.ID != id && !strings.EqualFold(q.Label, label) {
+		if q.ID != id && !sameQuestion(q.Label, label) {
 			continue
 		}
 		if len(options) == 0 {
