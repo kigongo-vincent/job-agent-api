@@ -56,13 +56,29 @@ func hostOf(link string) string {
 var citation = regexp.MustCompile(`【[^】]*】`)
 
 func (c *Chat) Find(ctx context.Context, brief Brief) ([]Found, ai.Usage, error) {
+	text, usage, err := c.search(ctx, instructions+"\n- Keep it to the 8 best postings, and give each url in full.", brief.prompt(), 4000)
+	if err != nil {
+		return nil, usage, err
+	}
+	found, err := Parse(text)
+
+	return found, usage, err
+}
+
+// About reads up on an employer.
+func (c *Chat) About(ctx context.Context, company, role string) (string, ai.Usage, error) {
+	return c.search(ctx, aboutInstructions, aboutPrompt(company, role), 1500)
+}
+
+// search answers prompt from the web, in plain text.
+func (c *Chat) search(ctx context.Context, system, prompt string, longest int) (string, ai.Usage, error) {
 	// The answer's length counts against small plans' limits before it's written.
 	body := map[string]any{
 		"model":      c.Model,
-		"max_tokens": 4000,
+		"max_tokens": longest,
 		"messages": []map[string]string{
-			{"role": "system", "content": instructions + "\n- Keep it to the 8 best postings, and give each url in full."},
-			{"role": "user", "content": brief.prompt()},
+			{"role": "system", "content": system},
+			{"role": "user", "content": prompt},
 		},
 	}
 	switch hostOf(c.BaseURL) {
@@ -76,13 +92,13 @@ func (c *Chat) Find(ctx context.Context, brief Brief) ([]Found, ai.Usage, error)
 	case openRouter:
 		body["plugins"] = []map[string]any{{"id": "web", "max_results": 8}}
 	default:
-		return nil, ai.Usage{}, ErrUnsupported
+		return "", ai.Usage{}, ErrUnsupported
 	}
 
 	res, err := httpclient.AcceptJSON().JSON(body).Timeout(3*time.Minute).Token(c.APIKey).
 		Post(ctx, strings.TrimRight(c.BaseURL, "/")+"/chat/completions")
 	if err != nil {
-		return nil, ai.Usage{}, fmt.Errorf("jobsearch: %w", err)
+		return "", ai.Usage{}, fmt.Errorf("jobsearch: %w", err)
 	}
 	out, err := res.JSON[struct {
 		Choices []struct {
@@ -105,23 +121,22 @@ func (c *Chat) Find(ctx context.Context, brief Brief) ([]Found, ai.Usage, error)
 			reason = out.Error.Message
 		}
 		if res.Status == http.StatusTooManyRequests || res.Status == http.StatusRequestEntityTooLarge {
-			return nil, ai.Usage{}, fmt.Errorf("%w: %s", ErrBusy, reason)
+			return "", ai.Usage{}, fmt.Errorf("%w: %s", ErrBusy, reason)
 		}
-		return nil, ai.Usage{}, fmt.Errorf("jobsearch: status %d: %s", res.Status, reason)
+		return "", ai.Usage{}, fmt.Errorf("jobsearch: status %d: %s", res.Status, reason)
 	}
 	if err != nil {
-		return nil, ai.Usage{}, fmt.Errorf("jobsearch: reading the answer: %w", err)
+		return "", ai.Usage{}, fmt.Errorf("jobsearch: reading the answer: %w", err)
 	}
 
 	// Neither API says how many searches it ran, so count the one asked for.
 	usage := ai.Usage{Model: fmt.Sprint(body["model"]), Input: out.Usage.PromptTokens, Output: out.Usage.CompletionTokens, WebSearches: 1, Price: c.Price}
 	if len(out.Choices) == 0 {
-		return nil, usage, errors.New("jobsearch: the answer had no choices")
+		return "", usage, errors.New("jobsearch: the answer had no choices")
 	}
 	if out.Choices[0].FinishReason == "length" {
-		return nil, usage, errors.New("jobsearch: the model's answer was cut off")
+		return "", usage, errors.New("jobsearch: the model's answer was cut off")
 	}
-	found, err := Parse(citation.ReplaceAllString(out.Choices[0].Message.Content, ""))
 
-	return found, usage, err
+	return strings.TrimSpace(citation.ReplaceAllString(out.Choices[0].Message.Content, "")), usage, nil
 }

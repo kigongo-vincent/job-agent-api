@@ -32,7 +32,7 @@ const (
 var AIFeatures = []AIFeature{
 	{Key: AICVReading, Label: "CV reading", Detail: "Fills in the profile from an uploaded CV"},
 	{Key: AICoverLetter, Label: "Cover letters", Detail: "Writes the cover letter and email for a job from the profile"},
-	{Key: AIFormFilling, Label: "Web form answers", Detail: "Answers employers' form questions from the profile"},
+	{Key: AIFormFilling, Label: "Web form answers", Detail: "Answers employers' form questions from the profile, looking the employer up on the web when a question is about them"},
 	{Key: AIWriting, Label: "Profile writing", Detail: "Improves the summary and work history when someone asks"},
 	{Key: AIJobSearch, Label: "Web job search", Detail: "Searches the web for jobs that fit each person's search, adding to what the crawler finds"},
 }
