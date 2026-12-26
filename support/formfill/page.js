@@ -134,9 +134,12 @@
     }
     return []
   }
-  const closeCombo = (el) => {
+  const closeCombo = async (el) => {
     el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }))
     el.blur()
+    await wait(30)
+    // A page without the focus never hears of the blur, so its list stays open.
+    if (el.getAttribute('aria-expanded') === 'true') el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
   }
 
   const fieldsIn = async (form) => {
@@ -187,7 +190,7 @@
         field.value = value ? textOf(value) : clean(el.value)
         if (!field.value) {
           field.options = (await openCombo(el)).map(textOf).filter(Boolean).slice(0, 60)
-          closeCombo(el)
+          await closeCombo(el)
         }
       } else if (kind === 'textarea') field.kind = 'long'
       else if (kind === 'file') field.kind = 'file'
@@ -350,7 +353,7 @@
             match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
             match.click()
             ok = true
-          } else closeCombo(el)
+          } else await closeCombo(el)
         } else {
           put(el, a.value)
           ok = clean(el.value) !== ''

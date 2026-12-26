@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/models"
 	"app/support/apierror"
 )
@@ -58,6 +59,13 @@ func (f *Clear) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Stage, rule.In("", "closed")))
 }
 
+// listed is an application on the board. Ease is what sending a draft takes, as
+// actions.Ease says.
+type listed struct {
+	models.Application
+	Ease string `json:"ease,omitempty"`
+}
+
 func Index(r *web.Request) *web.Response {
 	applications, err := model.Query[models.Application]().
 		WhereEq("user_id", models.CurrentUser(r).ID).
@@ -67,7 +75,19 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.JSON(applications)
+	list := make([]listed, len(applications))
+	for i, a := range applications {
+		list[i] = listed{Application: a}
+		if a.Stage == "draft" && a.Channel != "manual" && a.Draft != nil {
+			address := ""
+			if a.Draft.V.ApplyURL != nil {
+				address = *a.Draft.V.ApplyURL
+			}
+			list[i].Ease = actions.Ease(a.Draft.V.Channel, a.Draft.V.By, address)
+		}
+	}
+
+	return web.JSON(list)
 }
 
 // Store adds an application made outside the agent. Sending back a deleted

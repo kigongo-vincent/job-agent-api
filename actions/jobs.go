@@ -12,6 +12,7 @@ import (
 	"app/models"
 	"app/support/applyby"
 	"app/support/fit"
+	"app/support/formfill"
 	"app/support/jobpost"
 )
 
@@ -38,7 +39,9 @@ type Job struct {
 	Blocker *string     `json:"blocker"`
 	// ApplyBy is how the employer wants applications: email, site, hand, or
 	// empty if the advert doesn\'t say.
-	ApplyBy  string   `json:"applyBy"`
+	ApplyBy string `json:"applyBy"`
+	// Ease is what applying takes, as Ease says.
+	Ease     string   `json:"ease"`
 	Flags    []string `json:"flags"`
 	State    string   `json:"state"`
 	Feedback *string  `json:"feedback"`
@@ -99,6 +102,24 @@ func howOf(posting *models.JobPosting) applyby.How {
 	return how
 }
 
+// Ease is what applying takes, for users to see before they open a job: email,
+// email_page when only the employer's page has the address, hand, what
+// formfill.Reach says of a website, or empty if nothing is known.
+func Ease(channel, by, address string) string {
+	switch {
+	case channel == "email":
+		return "email"
+	case by == "hand":
+		return "hand"
+	case by == "email":
+		return "email_page"
+	case address == "":
+		return ""
+	}
+
+	return formfill.Reach(address)
+}
+
 // JobOf builds the user's view of a match. The match must have its posting and company loaded.
 func JobOf(match models.JobMatch) Job {
 	posting := match.JobPosting
@@ -123,6 +144,7 @@ func JobOf(match models.JobMatch) Job {
 		Checks:      orEmpty(match.Checks.V),
 		Blocker:     match.Blocker,
 		ApplyBy:     howOf(posting).By,
+		Ease:        Ease(posting.Channel, howOf(posting).By, deref(posting.ApplyURL)),
 		Flags:       orEmpty(posting.Flags.V),
 		State:       match.State,
 		Feedback:    match.Feedback,

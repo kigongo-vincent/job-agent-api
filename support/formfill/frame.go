@@ -224,3 +224,30 @@ func HiringService(address string) bool {
 
 // Fillable reports whether address is a site the app may fill in.
 func Fillable(address string) bool { return refusedHost(address) == "" }
+
+// accounts are boards that only let people with an account there apply.
+var accounts = regexp.MustCompile(`(?i)(^|\.)(himalayas\.app|fuzu\.com|brightermonday\.[a-z.]+)$`)
+
+// Reach says what applying at address takes, going by the site alone: "form"
+// for an employer's form the app knows, "site" for one it may only partly fill,
+// "advert" for a board that leads to the form, "account" for one that wants the
+// user to sign in, and "self" where only the user may apply.
+func Reach(address string) string {
+	if refusedHost(address) != "" {
+		return "self"
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return "self"
+	}
+	switch host := u.Hostname(); {
+	case accounts.MatchString(host):
+		return "account"
+	case boards.MatchString(host), remoteBoards.MatchString(host):
+		return "advert"
+	case hiring.MatchString(host):
+		return "form"
+	}
+
+	return "site"
+}
