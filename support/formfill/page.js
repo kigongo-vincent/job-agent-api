@@ -78,12 +78,24 @@
   }
   const tidy = (label) => short(clean(label.replace(/\(required\)/gi, '').replace(/[*✱]/g, '').replace(/\(\s*\)/g, '').replace(/\s*:\s*$/, '')))
 
-  const CONTROLS = 'input, select, textarea, [role=radio], [role=checkbox]'
+  const CONTROLS = 'input, select, textarea, [role=radio], [role=checkbox], button[aria-pressed]'
   const skipped = new Set(['hidden', 'submit', 'button', 'image', 'reset', 'search'])
-  const kindOf = (el) => (el.tagName === 'INPUT' ? (el.type || 'text').toLowerCase() : el.tagName.toLowerCase())
+  // Ashby asks Yes or No with two buttons that stay pressed, over an input
+  // nobody sees. A toolbar's buttons look alike, but no question hangs on them.
+  const pressBox = (el) => {
+    const box = el.closest('[role=group], [role=radiogroup], fieldset')
+    if (!box || !(box.closest('form') || box.querySelector('input')) || box.closest('[role=toolbar]') || box.querySelector('[contenteditable=true], textarea, select')) return null
+    const all = [...box.querySelectorAll('button')]
+    return all.length > 1 && all.length <= 12 && all.every((b) => b.hasAttribute('aria-pressed') && textOf(b)) ? box : null
+  }
+  const pressed = (el) => el.getAttribute('aria-pressed') === 'true'
+  const isPress = (el) => el.tagName === 'BUTTON' && el.hasAttribute('aria-pressed') && !!pressBox(el)
+  const kindOf = (el) => (isPress(el) ? 'press' : el.tagName === 'INPUT' ? (el.type || 'text').toLowerCase() : el.tagName.toLowerCase())
   const isCombo = (el) => el.tagName === 'INPUT' && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list')
   const usable = (el) => {
     const kind = kindOf(el)
+    // The buttons stand for the input behind them.
+    if (kind === 'checkbox' && el.parentElement.querySelector('button[aria-pressed]') && pressBox(el)) return false
     if (skipped.has(kind) || el.disabled || el.readOnly && !isCombo(el)) return false
     if (el.closest('header, nav, footer, [aria-hidden=true], [role=search]') && kind !== 'file') return false
     // Pages hide the real file, radio and tick inputs behind styled ones.
@@ -134,6 +146,13 @@
     for (const el of controls) {
       if (grouped.has(el)) continue
       const role = el.getAttribute('role')
+      if (isPress(el)) {
+        const group = [...pressBox(el).querySelectorAll('button')]
+        group.forEach((o) => grouped.add(o))
+        const label = groupLabel(group)
+        fields.push({ id: tag(el), kind: 'choice', label: tidy(label), hint: '', required: /\*|\(required\)/i.test(label) || starred(headingOf(group)), options: group.map((o) => tidy(textOf(o))), refs: group.map(tag), name: '', value: clean(group.filter(pressed).map(textOf).join(', ')) })
+        continue
+      }
       let kind = role === 'radio' || role === 'checkbox' ? role : kindOf(el)
       if (kind === 'radio' || kind === 'checkbox') {
         const box = el.closest('fieldset, [role=radiogroup], [role=group]')
@@ -201,7 +220,7 @@
   // "Apply" on an advert opens the form; only inside one does it send it.
   const sends = (b) => SUBMIT.test(buttonText(b)) && (!/^apply\b/i.test(buttonText(b)) || holdsFields(b.closest('form')) || !!document.querySelector('input[type=file]'))
   const buttonsIn = (form) => {
-    const all = [...form.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter((b) => shown(b) && !b.closest('header, nav, footer') && !inBanner(b))
+    const all = [...form.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter((b) => shown(b) && !b.closest('header, nav, footer') && !inBanner(b) && !isPress(b))
     const ok = all.filter((b) => !NO_PRESS.test(buttonText(b)))
     const onward = ok.filter((b) => NEXT.test(buttonText(b))).pop()
     const send = ok.filter(sends).pop() || (onward ? null : ok.filter((b) => b.type === 'submit' && holdsFields(b.form)).pop())
@@ -308,7 +327,12 @@
           ok = !!option && el.value === option.value
         } else if (a.kind === 'choice') {
           const at = find(a.ref)
-          ok = !!at && tick(at)
+          if (at && isPress(at)) {
+            // Pressing it again would take the answer back.
+            if (!pressed(at)) at.click()
+            for (let i = 0; i < 10 && !pressed(at); i++) await wait(50)
+            ok = pressed(at)
+          } else ok = !!at && tick(at)
         } else if (a.kind === 'tick') ok = tick(el)
         else if (a.kind === 'combo') {
           let options = await openCombo(el)
@@ -353,6 +377,7 @@
     const el = find(id)
     if (!el) return false
     const kind = kindOf(el)
+    if (kind === 'press') return ![...pressBox(el).querySelectorAll('button')].some(pressed)
     if (kind === 'radio' || kind === 'checkbox') return !(el.checked || (el.name && [...document.getElementsByName(el.name)].some((o) => o.checked)))
     if (el.getAttribute('aria-checked') !== null) return el.getAttribute('aria-checked') !== 'true'
     if (kind === 'file') return el.files.length === 0
