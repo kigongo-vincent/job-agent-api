@@ -94,7 +94,7 @@ func (f *Autonomy) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Level, rule.Required, rule.In("manual", "review", "threshold", "autonomous")),
 		rule.Field(&f.Threshold, rule.Min(0), rule.Max(100)),
-		rule.Field(&f.Pick, rule.In("", models.PickBroad, models.PickBalanced, models.PickClose, models.PickExact)),
+		rule.Field(&f.Pick, rule.In("", models.PickAny, models.PickBroad, models.PickBalanced, models.PickClose, models.PickExact)),
 		rule.Field(&f.DailyCap, rule.Min(0), rule.Max(200)),
 	)
 }

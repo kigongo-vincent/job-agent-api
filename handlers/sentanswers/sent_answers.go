@@ -19,6 +19,8 @@ type Form struct {
 		Kind  string `json:"kind"`
 		Value string `json:"value"`
 	} `json:"fields"`
+	// OwnWords says the form bans AI, so the user wrote these themselves.
+	OwnWords bool `json:"ownWords"`
 }
 
 func (f *Form) Rules() validation.Rules {
@@ -41,7 +43,7 @@ func Store(r *web.Request) *web.Response {
 			fields = append(fields, formfill.Field{Label: f.Label, Kind: f.Kind, Value: f.Value})
 		}
 	}
-	if err := actions.RememberAnswers(r, user, application.ID, fields); err != nil {
+	if err := actions.RememberAnswers(r, user, application.ID, fields, form.OwnWords); err != nil {
 		return web.Fail(err)
 	}
 

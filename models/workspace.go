@@ -83,8 +83,8 @@ func (w *Workspace) SettingsOr() Settings {
 	}
 
 	return Settings{
-		Autonomy:      Autonomy{Level: "review", Threshold: 80, Channels: AutonomyChannels{Email: true, Forms: false}, DailyCap: 10},
-		WeeklyCap:     40,
+		Autonomy:      Autonomy{Level: "review", Threshold: 80, Channels: AutonomyChannels{Email: true, Forms: false}, DailyCap: 25},
+		WeeklyCap:     150,
 		UndoMinutes:   10,
 		Blocklist:     []string{},
 		Notifications: Notifications{Drafts: true, Sent: true, Replies: true, Interviews: true, DailyDigest: false},
@@ -198,6 +198,7 @@ type Autonomy struct {
 
 // The values of Autonomy.Pick. Empty is the same as balanced.
 const (
+	PickAny      = "any"
 	PickBroad    = "broad"
 	PickBalanced = "balanced"
 	PickClose    = "close"
@@ -210,6 +211,9 @@ type AutonomyChannels struct {
 	Forms bool `json:"forms"`
 	// SubmitForms also fills them in and sends them.
 	SubmitForms bool `json:"submitForms"`
+	// AnswerAll also sends AI's answers to what the profile doesn't settle,
+	// such as pay, without the user checking them.
+	AnswerAll bool `json:"answerAll"`
 }
 
 type Settings struct {

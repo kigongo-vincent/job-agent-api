@@ -33,8 +33,11 @@ type Filters struct {
 	Posted       string `json:"posted"`
 	SalaryListed bool   `json:"salaryListed"`
 	ClosingSoon  bool   `json:"closingSoon"`
-	Cursor       string `json:"cursor"`
-	Limit        int    `json:"limit"`
+	// ShowApplied lists the jobs already applied to as well.
+	ShowApplied bool   `json:"showApplied"`
+	Sort        string `json:"sort"`
+	Cursor      string `json:"cursor"`
+	Limit       int    `json:"limit"`
 }
 
 func (f *Filters) Rules() validation.Rules {
@@ -43,6 +46,7 @@ func (f *Filters) Rules() validation.Rules {
 		rule.Field(&f.Q, rule.Max(200)),
 		rule.Field(&f.MinScore, rule.Min(0), rule.Max(100)),
 		rule.Field(&f.Posted, rule.In("", "any", "1d", "7d", "30d")),
+		rule.Field(&f.Sort, rule.In("", "fit", "newest", "closing", "company")),
 		rule.Field(&f.Limit, rule.Min(0), rule.Max(50)),
 	)
 }
@@ -56,7 +60,7 @@ func (f *Change) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.State, rule.In("new", "saved", "applied", "skipped")))
 }
 
-// Index returns one page of the user's matches, best first, with a count per tab.
+// Index returns one page of the user's matches, best first unless asked, with a count per tab.
 func Index(r *web.Request) *web.Response {
 	filters, err := r.Query[Filters]()
 	if err != nil {
@@ -95,6 +99,12 @@ func Index(r *web.Request) *web.Response {
 	visible := []actions.Job{}
 	listed := map[string]bool{}
 	for _, match := range matches {
+		// Hidden or not, an applied job hides its other listings.
+		if match.State == "applied" {
+			listed[roleOf(match.JobPosting.Company.Name, match.JobPosting.Title)] = true
+		}
+	}
+	for _, match := range matches {
 		job := actions.JobOf(match)
 		if job.State == "new" && job.Deadline != nil && job.Deadline.Before(now) {
 			continue
@@ -105,7 +115,7 @@ func Index(r *web.Request) *web.Response {
 			continue
 		}
 		// The same role posted twice shows once, unless the user acted on both.
-		role := strings.ToLower(job.Company + "|" + job.Title)
+		role := roleOf(job.Company, job.Title)
 		if listed[role] && job.State == "new" {
 			continue
 		}
@@ -122,6 +132,8 @@ func Index(r *web.Request) *web.Response {
 	tab := cmp.Or(filters.Filter, "all")
 	inView := slices.DeleteFunc(visible, func(j actions.Job) bool { return !inTab(j, tab) })
 
+	sortJobs(inView, filters.Sort)
+
 	from, _ := strconv.Atoi(filters.Cursor)
 	from = min(max(from, 0), len(inView))
 	to := min(from+cmp.Or(filters.Limit, 10), len(inView))
@@ -131,6 +143,33 @@ func Index(r *web.Request) *web.Response {
 	}
 
 	return web.JSON(map[string]any{"items": inView[from:to], "counts": counts, "nextCursor": next})
+}
+
+func roleOf(company, title string) string { return strings.ToLower(company + "|" + title) }
+
+// sortJobs reorders jobs that are best first. Equal ones stay that way.
+func sortJobs(jobs []actions.Job, by string) {
+	switch by {
+	case "newest":
+		slices.SortStableFunc(jobs, func(a, b actions.Job) int { return b.PostedAt.Compare(a.PostedAt) })
+	case "closing":
+		// Without a deadline there's no hurry, so those come last.
+		slices.SortStableFunc(jobs, func(a, b actions.Job) int {
+			switch {
+			case a.Deadline == nil && b.Deadline == nil:
+				return 0
+			case a.Deadline == nil:
+				return 1
+			case b.Deadline == nil:
+				return -1
+			}
+			return a.Deadline.Compare(*b.Deadline)
+		})
+	case "company":
+		slices.SortStableFunc(jobs, func(a, b actions.Job) int {
+			return strings.Compare(strings.ToLower(a.Company), strings.ToLower(b.Company))
+		})
+	}
 }
 
 func Show(r *web.Request) *web.Response {
@@ -204,6 +243,9 @@ func inTab(job actions.Job, tab string) bool {
 var wayOf = map[string]string{"form": "njia", "email": "email", "site": "site", "advert": "board", "account": "board", "self": "self", "hand": "self", "email_page": "self"}
 
 func (f Filters) keeps(job actions.Job, now time.Time) bool {
+	if job.State == "applied" && !f.ShowApplied {
+		return false
+	}
 	if q := strings.ToLower(strings.TrimSpace(f.Q)); q != "" {
 		haystack := append([]string{job.Title, job.Company, job.Location}, append(job.Matched, job.Missing...)...)
 		if !slices.ContainsFunc(haystack, func(v string) bool { return strings.Contains(strings.ToLower(v), q) }) {

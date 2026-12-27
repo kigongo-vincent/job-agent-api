@@ -346,53 +346,90 @@ func reuseAnswers(ctx context.Context, user *models.User, draft *models.Draft) e
 // given are the user's own answers, newest first.
 type given []models.DraftQuestion
 
-// earlierAnswers are what the user answered on their last applications. What AI
-// wrote, and what was about one advert, isn't theirs to repeat. What was about
-// one employer is only for company, if that's them.
+// earlierAnswers are what the user answered on their last applications, then
+// what AI wrote on those that were sent. What was about one advert isn't
+// repeated. What was about one employer is only for company, if that's them.
 func earlierAnswers(ctx context.Context, user *models.User, company string) (given, error) {
 	earlier, err := model.Query[models.Application]().
 		WhereEq("user_id", user.ID).
 		WhereNotNull("draft").
+		// Drafts nobody has answered yet mustn't push out the ones that count.
+		WhereRaw(`draft::text ~ '"answer": ?"[^"]'`).
 		Latest("updated_at").
-		Limit(50).
+		Limit(300).
 		Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("loading earlier answers: %w", err)
 	}
-	var answers given
+	var answers, written given
 	for _, application := range earlier {
 		for _, q := range application.Draft.V.Questions {
 			suits := !strings.HasPrefix(q.ID, formPrefix) || reusable(q, application.Company) ||
 				company != "" && strings.EqualFold(company, application.Company) && !(q.Kind == "long" && aboutTheJob.MatchString(q.Label))
 			suits = suits && !neverReused(q)
-			if strings.TrimSpace(q.Answer) != "" && q.By != "ai" && suits && !strings.HasPrefix(q.ID, askPrefix) {
+			if strings.TrimSpace(q.Answer) == "" || !suits || strings.HasPrefix(q.ID, askPrefix) {
+				continue
+			}
+			if q.By != "ai" {
 				answers = append(answers, q)
+			} else if application.Stage != "draft" {
+				written = append(written, q)
 			}
 		}
 	}
 
-	return answers, nil
+	return append(answers, written...), nil
 }
 
 // to is the answer given before to the same question. With options, only one
 // of them counts.
 func (g given) to(id, label string, options []string) string {
+	answer, _ := g.find(id, label, options)
+
+	return answer
+}
+
+// find is to, and who wrote the answer.
+func (g given) find(id, label string, options []string) (answer, by string) {
 	for _, q := range g {
 		if q.ID != id && !sameQuestion(q.Label, label) {
 			continue
 		}
 		if len(options) == 0 {
-			return q.Answer
+			return q.Answer, q.By
 		}
 		if option := pick(options, q.Answer); option != "" {
-			return option
+			return option, q.By
 		}
 		if len(pickMany(options, q.Answer)) > 1 {
-			return q.Answer
+			return q.Answer, q.By
 		}
 	}
 
-	return ""
+	return "", ""
+}
+
+// brief lists the answers for the AI, which can tell that a question means the
+// same in other words. Contact details and private matters stay out, and so do
+// personal ones unless they're asked for.
+func (g given) brief(personal bool) string {
+	var out strings.Builder
+	seen := map[string]bool{}
+	for _, q := range g {
+		about := strings.ToLower(q.Label + " " + q.Hint)
+		key := questionKey(q.Label)
+		if seen[key] || neverKept.MatchString(about) || asksGender.MatchString(about) || asksDiversity.MatchString(about) || !personal && personalMatters.MatchString(about) ||
+			contactDetail.MatchString(about+" "+q.Answer) {
+			continue
+		}
+		seen[key] = true
+		fmt.Fprintf(&out, "Q: %s\nA: %s\n", truncate(q.Label, 300), truncate(q.Answer, 600))
+		if len(seen) == 40 {
+			break
+		}
+	}
+
+	return out.String()
 }
 
 func draftReason(draft models.Draft, unanswered int, absent []string) string {

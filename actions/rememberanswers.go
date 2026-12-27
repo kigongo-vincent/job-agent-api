@@ -27,6 +27,9 @@ var (
 	// aboutTheJob are the open questions that are about one job.
 	aboutTheJob = regexp.MustCompile(`(?i)\bwhy\b|this (role|job|position|vacancy|opportunity)|interest|motivat|excit|cover letter|anything else|additional information`)
 
+	// contactDetail is how to reach the user, which the AI has no use for.
+	contactDetail = regexp.MustCompile(`(?i)@|\bphone|mobile|whatsapp|\+?\d[\d ()-]{8,}\d`)
+
 	// fillers are words that don't change what a question asks.
 	fillers = map[string]bool{}
 )
@@ -71,7 +74,12 @@ func reusable(q models.DraftQuestion, company string) bool {
 // RememberAnswers keeps what was on an employer's form when the user sent it,
 // so no later form asks them the same. Sending it made every answer theirs,
 // whoever wrote it. What the profile already says isn't kept again.
-func RememberAnswers(ctx context.Context, user *models.User, id string, fields []formfill.Field) error {
+func RememberAnswers(ctx context.Context, user *models.User, id string, fields []formfill.Field, ownWords bool) error {
+	by := ""
+	if WantsOwnWords(formfill.Page{Fields: fields, OwnWords: ownWords}) {
+		// Njia writes nothing there, so the words are the user's.
+		by = "user"
+	}
 	workspace, err := WorkspaceOf(ctx, user)
 	if err != nil {
 		return err
@@ -103,7 +111,7 @@ func RememberAnswers(ctx context.Context, user *models.User, id string, fields [
 			at := slices.IndexFunc(draft.Questions, func(q models.DraftQuestion) bool { return strings.EqualFold(q.Label, f.Label) })
 			if at < 0 {
 				q := questionFor(f)
-				q.Answer = value
+				q.Answer, q.By = value, by
 				draft.Questions = append(draft.Questions, q)
 				changed = true
 				continue
@@ -116,8 +124,8 @@ func RememberAnswers(ctx context.Context, user *models.User, id string, fields [
 					continue
 				}
 			}
-			changed = changed || q.Answer != value || q.By != ""
-			q.Answer, q.By = value, ""
+			changed = changed || q.Answer != value || q.By != by
+			q.Answer, q.By = value, by
 		}
 		if !changed {
 			return nil

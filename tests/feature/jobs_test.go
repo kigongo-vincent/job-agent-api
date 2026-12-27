@@ -1,7 +1,9 @@
 package feature_test
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
@@ -158,4 +160,47 @@ func TestOneUsersDataIsInvisibleToAnother(t *testing.T) {
 	other.GetJSON("/api/v1/applications").AssertOK().AssertJSONCount("", 0)
 	other.PatchJSON("/api/v1/applications/"+mine.ID, map[string]any{"stage": "closed"}).AssertNotFound()
 	other.DeleteJSON("/api/v1/applications/" + mine.ID).AssertNotFound()
+}
+
+func TestAppliedJobsAreHiddenUnlessAskedForAndJobsCanBeSorted(t *testing.T) {
+	client, _ := onboardedUser(t, laraveltest.FakeDisk("local"))
+	before := client.GetJSON("/api/v1/jobs?limit=50").AssertOK().JSON[jobsPage]()
+	id := jobID(t, before, "Software Engineer")
+	client.PostJSON("/api/v1/jobs/"+id+"/apply", nil).AssertOK()
+
+	listed := func(query string) bool {
+		page := client.GetJSON("/api/v1/jobs?limit=50" + query).AssertOK().JSON[jobsPage]()
+		return slices.ContainsFunc(page.Items, func(j struct {
+			ID      string   `json:"id"`
+			Title   string   `json:"title"`
+			Score   int      `json:"score"`
+			Flags   []string `json:"flags"`
+			State   string   `json:"state"`
+			Blocker *string  `json:"blocker"`
+		}) bool {
+			return j.ID == id
+		})
+	}
+	if listed("") || !listed("&showApplied=true") {
+		t.Errorf("applied job listed: %v by default, %v when asked for", listed(""), listed("&showApplied=true"))
+	}
+
+	type dated struct {
+		Items []struct {
+			PostedAt time.Time  `json:"postedAt"`
+			Deadline *time.Time `json:"deadline"`
+		} `json:"items"`
+	}
+	newest := client.GetJSON("/api/v1/jobs?limit=50&sort=newest").AssertOK().JSON[dated]().Items
+	for i := 1; i < len(newest); i++ {
+		if newest[i].PostedAt.After(newest[i-1].PostedAt) {
+			t.Errorf("job %d is newer than the one before", i)
+		}
+	}
+	closing := client.GetJSON("/api/v1/jobs?limit=50&sort=closing").AssertOK().JSON[dated]().Items
+	for i := 1; i < len(closing); i++ {
+		if a, b := closing[i-1].Deadline, closing[i].Deadline; b != nil && (a == nil || b.Before(*a)) {
+			t.Errorf("job %d closes before the one above it", i)
+		}
+	}
 }

@@ -121,7 +121,8 @@ type DraftQuestion struct {
 	Options  []string `json:"options,omitempty"`
 	Required bool     `json:"required"`
 	Answer   string   `json:"answer"`
-	// By is ai when AI wrote the answer and the user hasn't changed it.
+	// By is ai when AI wrote the answer and the user hasn't changed it, and user
+	// when they surely wrote it themselves: on a form that bans AI.
 	By string `json:"by,omitempty"`
 }
 

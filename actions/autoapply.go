@@ -35,6 +35,8 @@ func AutoScore(a models.Autonomy) (int, bool) {
 // score they set themselves goes before it.
 func pickScore(pick string) int {
 	switch pick {
+	case models.PickAny:
+		return 0
 	case models.PickBroad:
 		return FairMatch
 	case models.PickClose:
@@ -51,6 +53,9 @@ func pickScore(pick string) int {
 func pickRule(pick string) string {
 	var settled []string
 	switch pick {
+	case models.PickAny:
+		// Any score, but never another line of work.
+		return `not exists (select 1 from jsonb_array_elements(checks) c where c->>'name' = 'Role' and c->>'answer' = 'no')`
 	case models.PickClose:
 		settled = []string{"Role", "Level"}
 	case models.PickExact:
@@ -121,19 +126,56 @@ func AutoApplyUsers(ctx context.Context) ([]int64, error) {
 	return ids, nil
 }
 
+// answersAll reports whether forms go out with AI's answers to everything, the
+// personal questions included.
+func answersAll(s models.Settings) bool {
+	_, auto := AutoScore(s.Autonomy)
+
+	return auto && s.Autonomy.Channels.Forms && s.Autonomy.Channels.SubmitForms && s.Autonomy.Channels.AnswerAll
+}
+
 // SendAllowance is how many more applications may go out today, within the
 // daily and weekly caps.
 func SendAllowance(ctx context.Context, userID int64, s models.Settings) (int, error) {
-	return allowance(ctx, userID, s, "submitted_at >= ?")
+	return allowance(ctx, userID, s)
 }
 
-// PrepareAllowance is how many more applications the agent may start today. It
-// counts drafts too, so failed sends can't pile up.
+// startsPerSend is how many applications the agent may start in a day for each
+// one it may send, as many turn out to need the user.
+const startsPerSend = 3
+
+// PrepareAllowance is how many more applications the agent may start today.
+// Those on their way count as sent. Those waiting for the user don't, or a few
+// would stop the agent for a week, but they can't pile up without end either.
 func PrepareAllowance(ctx context.Context, userID int64, s models.Settings) (int, error) {
-	return allowance(ctx, userID, s, "coalesce(submitted_at, created_at) >= ?")
+	left, err := allowance(ctx, userID, s)
+	if err != nil || left == 0 {
+		return 0, err
+	}
+	today := func() *model.Builder[models.Application] {
+		return model.Query[models.Application]().
+			WhereEq("user_id", userID).
+			WhereNe("channel", "manual").
+			WhereGe("created_at", date.Now(ctx).Add(-24*time.Hour))
+	}
+	started, err := today().Count(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("counting started applications: %w", err)
+	}
+	underway, err := today().
+		WhereEq("stage", "draft").
+		WhereEq("missing", 0).
+		WhereNull("submitted_at").
+		WhereRaw("coalesce(draft->'form'->>'status', '') not in (?, ?, ?, ?)", models.FormNeedsYou, models.FormBlocked, models.FormFailed, models.FormUnsure).
+		Count(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("counting applications under way: %w", err)
+	}
+
+	return max(min(left-int(underway), startsPerSend*s.Autonomy.DailyCap-int(started)), 0), nil
 }
 
-func allowance(ctx context.Context, userID int64, s models.Settings, since string) (int, error) {
+func allowance(ctx context.Context, userID int64, s models.Settings) (int, error) {
 	now := date.Now(ctx)
 	left := s.Autonomy.DailyCap
 	for _, limit := range []struct {
@@ -143,7 +185,7 @@ func allowance(ctx context.Context, userID int64, s models.Settings, since strin
 		used, err := model.Query[models.Application]().
 			WhereEq("user_id", userID).
 			WhereNe("channel", "manual").
-			WhereRaw(since, now.Add(-limit.window)).
+			WhereGe("submitted_at", now.Add(-limit.window)).
 			Count(ctx)
 		if err != nil {
 			return 0, fmt.Errorf("counting applications: %w", err)
@@ -190,7 +232,8 @@ func JobsToApplyTo(ctx context.Context, user *models.User, s models.Settings, li
 			join applications a on a.job_posting_id = q.id where p.id = job_matches.job_posting_id and a.user_id = ?)`, user.ID).
 		OrderByDesc("score").
 		OrderByRaw(DirectFirst).
-		Limit(200).
+		// Many are dropped below, for how they take applications.
+		Limit(2000).
 		Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("loading jobs to apply to: %w", err)
